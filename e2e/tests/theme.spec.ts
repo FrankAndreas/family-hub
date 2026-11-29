@@ -102,3 +102,78 @@ test('a focused field shows a ring in the light themes', async ({ page }) => {
     await field.focus();
     await expect.poll(() => field.evaluate(e => getComputedStyle(e).boxShadow)).toMatch(/rgb.*\dpx/);
 });
+
+// Contrast of a colour on what is behind it, as the browser paints it (translucent colours laid over the card)
+async function contrastOn(locator: import('@playwright/test').Locator, prop: 'color' | 'borderTopColor') {
+    return locator.evaluate((e, p) => {
+        const parse = (c: string) => (c.match(/[\d.]+/g) ?? []).map(Number);
+        const over = (f: number[], b: number[]) => { const a = f[3] ?? 1; return [0, 1, 2].map(i => f[i] * a + b[i] * (1 - a)); };
+        const lum = (c: number[]) => { const l = c.map(v => { v /= 255; return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; }); return 0.2126 * l[0] + 0.7152 * l[1] + 0.0722 * l[2]; };
+        // The first opaque background up the tree, then each translucent one laid over it, down to the element
+        const chain: number[][] = [];
+        for (let n: Element | null = e; n; n = n.parentElement) chain.push(parse(getComputedStyle(n).backgroundColor));
+        let ground = [255, 255, 255];
+        for (const c of chain.reverse()) if ((c[3] ?? 1) > 0) ground = over(c, ground);
+        const fg = over(parse(getComputedStyle(e)[p]), ground);
+        const [x, y] = [lum(fg), lum(ground)].sort((m, n) => n - m);
+        return (x + 0.05) / (y + 0.05);
+    }, prop);
+}
+
+for (const theme of ['light', 'pastel']) {
+    // A disabled main button (Change PIN before anything is typed) stays readable: it is greyed, not faded away
+    test(`a disabled main button is readable (${theme})`, async ({ page }) => {
+        const name = await newPerson(page, 'Dia');
+        await logIn(page, name, '4826');
+        await useTheme(page, theme);
+        await page.getByRole('link', { name: 'Settings' }).click();
+        const button = page.getByRole('button', { name: 'Change PIN' });
+        await expect(button).toBeDisabled();
+        expect(await contrastOn(button, 'color')).toBeGreaterThanOrEqual(4.5);
+    });
+
+    // A secondary button is a button: its outline reaches 3:1 on the card
+    test(`secondary buttons have a visible outline (${theme})`, async ({ page }) => {
+        await page.route('**/api/me', async route => {
+            if (route.request().method() !== 'GET') return route.fallback();
+            const response = await route.fetch();
+            await route.fulfill({ response, json: { ...(await response.json()), theme } });
+        });
+        await logIn(page, 'Admin', ADMIN_PIN);
+        await page.getByRole('link', { name: 'Settings' }).click();
+        const add = page.getByRole('button', { name: '+ Add person' });
+        await expect(add).toBeVisible();
+        expect(await contrastOn(add, 'borderTopColor')).toBeGreaterThanOrEqual(3);
+    });
+}
+
+// The browser bar has the theme's colour from the first paint, not only once the hub said who is logged in
+test('the browser bar has the remembered theme at once', async ({ page }) => {
+    const name = await newPerson(page, 'Bea');
+    await logIn(page, name, '4826');
+    await useTheme(page, 'pastel');
+    let release = () => {};
+    const held = new Promise<void>(resolve => { release = resolve; });
+    await page.route('**/api/me', async route => { await held; await route.fallback(); });
+    await page.reload({ waitUntil: 'domcontentloaded' });
+    await expect(page.locator('meta[name="theme-color"]')).toHaveAttribute('content', '#fbf7f1');
+    release();
+});
+
+// Two picks in a row: the page ends with the second, even when the first one's answer comes later
+test('two quick theme picks end with the second', async ({ page }) => {
+    const name = await newPerson(page, 'Qui');
+    await logIn(page, name, '4826');
+    await page.getByRole('link', { name: 'Settings' }).click();
+    let first = true;
+    await page.route('**/api/me', async route => {
+        if (route.request().method() === 'PATCH' && first) { first = false; await new Promise(r => setTimeout(r, 800)); }
+        await route.fallback();
+    });
+    const select = page.getByLabel('Theme');
+    await select.selectOption({ label: 'Pastel' });
+    await select.selectOption({ label: 'Light' });
+    await page.waitForTimeout(1500);
+    await expect(page.locator('html')).toHaveAttribute('data-theme', 'light');
+    await expect(select).toHaveValue('light');
+});

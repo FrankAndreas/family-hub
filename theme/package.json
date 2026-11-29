@@ -1,6 +1,6 @@
 {
   "name": "family-hub-theme",
-  "version": "1.1.0",
+  "version": "1.1.1",
   "description": "The family apps' look: colours and shapes by role, one set of values per theme (family-hub)",
   "license": "MIT",
   "type": "module",

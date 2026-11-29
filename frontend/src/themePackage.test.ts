@@ -47,3 +47,21 @@ describe('the light themes font', () => {
         for (const theme of ['light', 'pastel']) expect(block(theme)).toContain("--fh-font-sans: 'Nunito'");
     });
 });
+
+describe('theme-init', () => {
+    it('paints the browser bar with each theme\'s colour from theme.css', () => {
+        const map = themeInit.match(/var colors = (\{[^}]*\})/)?.[1] ?? '{}';
+        const colors = JSON.parse(map.replace(/(\w+):/g, '"$1":').replace(/'/g, '"'));
+        for (const theme of THEMES) {
+            expect(colors[theme], theme).toBe(block(theme).match(/--fh-theme-color:\s*([^;]+);/)?.[1].trim());
+        }
+    });
+});
+
+describe('the light themes font', () => {
+    it('is never inlined into the CSS (the apps\' CSP has no data: fonts)', () => {
+        // Vite inlines assets under build.assetsInlineLimit (4 KiB unless an app raises it; the hub doesn't)
+        expect(fs.statSync(new URL('../../theme/fonts/nunito-latin.woff2', import.meta.url)).size).toBeGreaterThan(4096);
+        expect(fs.readFileSync(new URL('../vite.config.ts', import.meta.url), 'utf8')).not.toContain('assetsInlineLimit');
+    });
+});

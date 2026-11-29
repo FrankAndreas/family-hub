@@ -11,7 +11,7 @@ The apps' images have no git and npm can't install a folder of a GitHub archive,
 (immutable), in `frontend/package.json`:
 
 ```json
-"family-hub-theme": "https://github.com/FrankAndreas/family-hub/releases/download/theme-v1.1.0/family-hub-theme-1.1.0.tgz"
+"family-hub-theme": "https://github.com/FrankAndreas/family-hub/releases/download/theme-v1.1.1/family-hub-theme-1.1.1.tgz"
 ```
 
 ## Use
@@ -35,6 +35,11 @@ Colours (`bg-*`, `text-*`, `border-*`, ..., with opacity like `bg-danger/15`): `
 `button-from`, `button-to`. Shapes: `rounded-card`, `rounded-control`,
 `shadow-card`, `backdrop-blur-glass`; font `font-sans`. A person's own colour and chart series colours are data, not
 roles. Every theme passes `frontend/scripts/check-theme-contrast.mjs` (WCAG AA) in family-hub's lint.
+
+## 1.1.1
+
+A disabled `.btn-primary` is greyed (`pressed` background, `muted` text) instead of half transparent; `theme-init.js`
+also sets the browser bar's colour from the first paint. Nothing to change in an app but the version.
 
 ## From 1.0.0 to 1.1.0
 
