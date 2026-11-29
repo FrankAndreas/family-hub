@@ -2,7 +2,8 @@
 
 The family apps' look, by role: components use `bg-surface`, `text-muted`, `rounded-card`, ... and never palette
 colours, so a theme is one set of values here (themes design 2026-11-28 in family-hub). Each person picks their
-theme in the hub; the app gets it with the person (`family-hub-client`'s `HubPerson.theme`). Themes: `aurora`.
+theme in the hub; the app gets it with the person (`family-hub-client`'s `HubPerson.theme`). Themes: `aurora` (dark,
+the default), `light` and `pastel` (since 1.1.0; light themes design 2026-11-29).
 
 ## Install
 
@@ -10,7 +11,7 @@ The apps' images have no git and npm can't install a folder of a GitHub archive,
 (immutable), in `frontend/package.json`:
 
 ```json
-"family-hub-theme": "https://github.com/FrankAndreas/family-hub/releases/download/theme-v1.0.0/family-hub-theme-1.0.0.tgz"
+"family-hub-theme": "https://github.com/FrankAndreas/family-hub/releases/download/theme-v1.1.0/family-hub-theme-1.1.0.tgz"
 ```
 
 ## Use
@@ -22,16 +23,24 @@ The apps' images have no git and npm can't install a folder of a GitHub archive,
   run by `predev` and `prebuild` (and `public/theme-init.js` in `.gitignore`). It shows the remembered theme before the
   page renders; a file, since the apps' Content-Security-Policy allows no inline scripts.
 - When the app learns who is logged in: `applyTheme(me.theme)`; on logout or without a login: `applyTheme(null)`.
-  Unknown themes (a newer hub) show `aurora`.
+  Unknown themes (a newer hub) show `aurora`. `applyTheme` also sets `<meta name="theme-color">` (the phone's
+  browser bar) from the theme's `--fh-theme-color`, if the page has that tag.
 - Keep palette colours out: copy family-hub's `frontend/scripts/check-colors.mjs` into the app's `lint`.
 
 ## Roles
 
 Colours (`bg-*`, `text-*`, `border-*`, ..., with opacity like `bg-danger/15`): `page`, `surface`, `surface-strong`,
 `field`, `line`, `line-strong`, `ink`, `muted`, `accent`, `accent-2`, `accent-3`, `success`, `danger`, `warning`,
-`on-accent`, `hover`, `pressed`, `button-from`, `button-to`. Shapes: `rounded-card`, `rounded-control`,
+`on-accent` (text on the primary button only; solid `accent` and state fills carry `text-page`), `hover`, `pressed`,
+`button-from`, `button-to`. Shapes: `rounded-card`, `rounded-control`,
 `shadow-card`, `backdrop-blur-glass`; font `font-sans`. A person's own colour and chart series colours are data, not
-roles.
+roles. Every theme passes `frontend/scripts/check-theme-contrast.mjs` (WCAG AA) in family-hub's lint.
+
+## From 1.0.0 to 1.1.0
+
+Bump the URL above. An app whose backend checks theme ids (as the planner's wall theme) adds `light` and `pastel`.
+State colours are dark in the light themes (light in Aurora): text on a solid state fill must be `text-page`, not
+`text-on-accent` or a fixed colour.
 
 ## Font
 
