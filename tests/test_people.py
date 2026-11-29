@@ -95,6 +95,9 @@ def test_own_theme(client):
     assert client.get("/api/me").json()["theme"] == "aurora"
     me = client.patch("/api/me", json={"theme": "aurora"})
     assert me.status_code == 200 and me.json()["theme"] == "aurora"
+    for theme in ("light", "pastel"):
+        me = client.patch("/api/me", json={"theme": theme})
+        assert me.status_code == 200 and me.json()["theme"] == theme
     assert client.patch("/api/me", json={"theme": "daely"}).status_code == 422
 
 
@@ -199,3 +202,15 @@ def test_delete_only_who_one_may_change(client):
     client.post("/api/logout")
     login(client, "Ben", "5678")
     assert client.delete(f"/api/people/{tim['id']}").status_code == 403
+
+
+def test_themes_match_the_package():
+    # The hub accepts exactly the themes the package knows (light themes design 2026-11-29)
+    import re
+    from pathlib import Path
+
+    from app import config
+
+    index = (Path(__file__).resolve().parents[1] / "theme" / "index.js").read_text()
+    listed = re.search(r"THEMES = Object\.freeze\(\[([^\]]*)\]\)", index).group(1)
+    assert config.THEMES == tuple(re.findall(r"'([\w-]+)'", listed))

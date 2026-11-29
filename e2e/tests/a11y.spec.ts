@@ -33,8 +33,16 @@ test('no accessibility violations before the login', async ({ page }) => {
     await noViolations(page, 'confirm e-mail');
 });
 
-test('no accessibility violations once logged in', async ({ page }) => {
+// In every theme (light themes design 2026-11-29): the Admin's theme is only changed in what the page is told, since
+// all tests share the Admin
+for (const theme of ['aurora', 'light', 'pastel']) test(`no accessibility violations once logged in (${theme})`, async ({ page }) => {
+    await page.route('**/api/me', async route => {
+        if (route.request().method() !== 'GET') return route.fallback();
+        const response = await route.fetch();
+        await route.fulfill({ response, json: { ...(await response.json()), theme } });
+    });
     await logIn(page, 'Admin', ADMIN_PIN);
+    await expect(page.locator('html')).toHaveAttribute('data-theme', theme);
     await noViolations(page, 'start');
     await page.getByRole('link', { name: 'Settings' }).click();
     await expect(page.getByRole('heading', { name: 'My PIN' })).toBeVisible();

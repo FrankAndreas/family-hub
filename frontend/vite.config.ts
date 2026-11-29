@@ -7,5 +7,9 @@ const backend = process.env.API_PROXY || 'http://localhost:8000'
 
 export default defineConfig({
   plugins: [react()],
-  server: { proxy: { '/api': backend, '/.well-known': backend } },
+  server: {
+    proxy: { '/api': backend, '/.well-known': backend },
+    // The theme package is linked from ../theme (file:): its font must be served from there in development
+    fs: { allow: ['.', '../theme'] },
+  },
 })
