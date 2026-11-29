@@ -214,3 +214,22 @@ def test_themes_match_the_package():
     index = (Path(__file__).resolve().parents[1] / "theme" / "index.js").read_text()
     listed = re.search(r"THEMES = Object\.freeze\(\[([^\]]*)\]\)", index).group(1)
     assert config.THEMES == tuple(re.findall(r"'([\w-]+)'", listed))
+
+
+def test_a_changed_look_gives_a_fresh_session_cookie(client):
+    # The apps keep the hub's answer about a login for a minute, keyed by its token: after a person changes their own
+    # theme, language or colour at home, the hub hands out the same login with a new token, so every app asks it
+    # anew and shows the change at once (light themes, 2026-11-29)
+    from app import auth
+
+    login(client)
+    before = client.cookies.get(auth.COOKIE)
+    response = client.patch("/api/me", json={"theme": "pastel"})
+    after = response.cookies.get(auth.COOKIE)
+    assert after and after != before
+    old, new = auth.token_claims(before, "session"), auth.token_claims(after, "session")
+    assert new["jti"] == old["jti"] and new["sub"] == old["sub"]
+    # Still the same login: both tokens work, and "Log out" would end them together (same jti)
+    assert client.get("/api/me").json()["theme"] == "pastel"
+    # Nothing changed: no new cookie
+    assert client.patch("/api/me", json={"theme": "pastel"}).cookies.get(auth.COOKIE) is None
