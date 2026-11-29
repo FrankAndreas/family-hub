@@ -65,6 +65,7 @@ def me(request: Request, response: Response, person: models.Person = Depends(aut
 def change_me(
     body: schemas.MePatch,
     request: Request,
+    response: Response,
     person: models.Person = Depends(auth.current_person),
     db: Session = Depends(get_db),
 ):
@@ -72,6 +73,7 @@ def change_me(
     if not auth.through_tunnel(request):
         auth.require_manager(request, person, db)
     fields = body.model_fields_set
+    before = (person.language, person.color, person.theme)
     if "language" in fields:
         person.language = body.language
     if "color" in fields:
@@ -79,6 +81,9 @@ def change_me(
     if "theme" in fields:
         person.theme = body.theme
     db.commit()
+    if (person.language, person.color, person.theme) != before:
+        # The apps show it at once, not after their kept answer about this login expires
+        auth.reissue(request, response, person)
     return schemas.PersonOut.of(person, not auth.through_tunnel(request))
 
 

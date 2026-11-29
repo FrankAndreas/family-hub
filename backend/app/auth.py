@@ -57,6 +57,9 @@ def issue_tokens(person: models.Person, jti: str | None = None) -> tuple[str, st
         "exp": datetime.now(timezone.utc) + TOKEN_LIFETIME,
     }
     jti = jti or uuid.uuid4().hex
+    # "rev": every issue is a new token string, also within the same second (reissue: the apps key their kept answers
+    # by the token)
+    common["rev"] = uuid.uuid4().hex[:8]
     session = jwt.encode({**common, "typ": "session", "jti": jti}, key, algorithm=ALGORITHM, headers={"kid": kid})
     manage = jwt.encode({**common, "typ": "manage", "sid": jti}, key, algorithm=ALGORITHM, headers={"kid": kid})
     return session, manage
@@ -154,6 +157,18 @@ def renew(request: Request, response: Response, person: models.Person) -> None:
     if session is None or not isinstance(exp, int):
         return
     if datetime.fromtimestamp(exp, timezone.utc) - datetime.now(timezone.utc) > TOKEN_LIFETIME - RENEW_AFTER:
+        return
+    reissue(request, response, person)
+
+
+def reissue(request: Request, response: Response, person: models.Person) -> None:
+    """At home, the same login (same jti) with new cookies: renew's second half, also used when a person changed
+    their own look or language. The apps keep the hub's answer about a login for a minute, keyed by its token; a new
+    token makes each of them ask the hub again, so the change shows at once (light themes, 2026-11-29)."""
+    if through_tunnel(request):
+        return
+    session = token_claims(request.cookies.get(COOKIE), "session")
+    if session is None:
         return
     jti = session["jti"]
     new_session, new_manage = issue_tokens(person, jti)
