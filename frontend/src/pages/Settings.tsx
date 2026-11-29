@@ -64,19 +64,25 @@ export default function Settings() {
         await reload();
     });
 
-    // The colour input commits once after the picker stops, so no ordering of saves is needed; a failed save shows
-    // what the hub has
+    // Colour saves go one after another, so the hub ends with the last one; only the last one's answer reloads. A
+    // failed save shows what the hub has (the input starts over from it)
     const [colorKey, setColorKey] = useState(0);
+    const colorSaves = useRef(0);
+    const colorSaving = useRef<Promise<unknown>>(Promise.resolve());
     const setColor = (color: string) => other.run(async () => {
+        const save = ++colorSaves.current;
+        const saved = colorSaving.current.catch(() => undefined).then(() => api.patch('/api/me', { color }));
+        colorSaving.current = saved;
         try {
-            await api.patch('/api/me', { color });
+            await saved;
         } catch (err) {
-            await reload();
-            // The input keeps the unsaved colour while the hub's value is unchanged: start it over from the hub's
-            setColorKey(k => k + 1);
+            if (save === colorSaves.current) {
+                await reload();
+                setColorKey(k => k + 1);
+            }
             throw err;
         }
-        await reload();
+        if (save === colorSaves.current) await reload();
     });
 
     // The theme picked last: shown at once and in the select. Saves go one after another, so the hub ends with the

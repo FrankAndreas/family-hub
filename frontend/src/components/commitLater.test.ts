@@ -33,4 +33,13 @@ describe('commitLater', () => {
         commitLater(commit).flush();
         expect(commit).not.toHaveBeenCalled();
     });
+
+    it('knows whether a change is pending', () => {
+        const later = commitLater(() => {});
+        expect(later.pending()).toBe(false);
+        later.push('#111111');
+        expect(later.pending()).toBe(true);
+        vi.advanceTimersByTime(COMMIT_MS);
+        expect(later.pending()).toBe(false);
+    });
 });

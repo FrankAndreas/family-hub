@@ -203,7 +203,8 @@ test('a person picks their colour in Settings', async ({ page }) => {
     await logIn(page, name, '4826');
     await page.getByRole('link', { name: 'Settings' }).click();
     const patches = patchesOfMe(page);
-    await COLOUR(page).fill('#ff8800');
+    // Dragging: several changes in a row are one save, with the last colour
+    for (const colour of ['#110000', '#ff0000', '#ff8800']) await COLOUR(page).fill(colour);
     await expect.poll(() => patches.length, { timeout: 2000 }).toBe(1);
     await page.waitForTimeout(1000);
     expect(patches).toEqual([{ color: '#ff8800' }]);
@@ -235,4 +236,30 @@ test('a failed colour save shows the hub\'s colour', async ({ page }) => {
     await COLOUR(page).fill('#00aa00');
     await expect(page.getByRole('alert')).toBeVisible();
     await expect(COLOUR(page)).toHaveValue('#64748b');
+});
+
+// Two saves while the first is still in flight: the hub ends with the second, and the input never goes back
+test('two colour saves end with the second', async ({ page }) => {
+    const name = await newPerson(page, 'Sera');
+    await logIn(page, name, '4826');
+    await page.getByRole('link', { name: 'Settings' }).click();
+    const patches = patchesOfMe(page);
+    let first = true;
+    await page.route('**/api/me', async route => {
+        if (route.request().method() === 'PATCH' && first) { first = false; await new Promise(r => setTimeout(r, 1500)); }
+        await route.fallback();
+    });
+    await COLOUR(page).fill('#111111');
+    await expect.poll(() => patches.length, { timeout: 2000 }).toBe(1);
+    await COLOUR(page).fill('#222222');
+    // Never back on the first colour while the first save's answer arrives
+    const seen: string[] = [];
+    for (let i = 0; i < 25; i++) { seen.push(await COLOUR(page).inputValue()); await page.waitForTimeout(100); }
+    expect(seen).not.toContain('#111111');
+    await expect.poll(() => patches.length, { timeout: 5000 }).toBe(2);
+    await expect(COLOUR(page)).toHaveValue('#222222');
+    expect(patches.at(-1)).toEqual({ color: '#222222' });
+    await page.reload();
+    await page.getByRole('link', { name: 'Settings' }).click();
+    await expect(COLOUR(page)).toHaveValue('#222222');
 });
