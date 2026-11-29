@@ -73,3 +73,21 @@ test('the browser bar takes the theme colour', async ({ page }) => {
     await useTheme(page, 'pastel');
     await expect(bar).toHaveAttribute('content', '#fbf7f1');
 });
+
+// A person picks their look in Settings: it applies at once, holds after a reload from the first paint (theme-init),
+// and the login screen after them is the default again (a shared iPad)
+test('a person picks a theme in Settings', async ({ page }) => {
+    const name = await newPerson(page, 'Pia');
+    await logIn(page, name, '4826');
+    const html = page.locator('html');
+    await page.getByRole('link', { name: 'Settings' }).click();
+    await page.getByLabel('Theme').selectOption({ label: 'Pastel' });
+    await expect(html).toHaveAttribute('data-theme', 'pastel');
+    await page.reload({ waitUntil: 'domcontentloaded' });
+    expect(await html.getAttribute('data-theme')).toBe('pastel');
+    await expect(page.getByLabel('Theme')).toHaveValue('pastel');
+    await page.getByRole('button', { name: 'Log out', exact: true }).click();
+    await expect(page.getByRole('heading', { name: 'Who are you?' })).toBeVisible();
+    await expect(html).toHaveAttribute('data-theme', 'aurora');
+    await expect.poll(() => remembered(page)).toBe('aurora');
+});

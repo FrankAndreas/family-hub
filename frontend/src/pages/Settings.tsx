@@ -1,4 +1,4 @@
-import { THEMES } from 'family-hub-theme';
+import { applyTheme, THEMES } from 'family-hub-theme';
 import { useState, type FormEvent } from 'react';
 import { useTranslation } from 'react-i18next';
 import api from '../api';
@@ -63,7 +63,14 @@ export default function Settings() {
     });
 
     const setTheme = (theme: string) => other.run(async () => {
-        await api.patch('/api/me', { theme });
+        // Shown at once; the saved one comes back with reload (and a failed save puts the person's own back)
+        applyTheme(theme);
+        try {
+            await api.patch('/api/me', { theme });
+        } catch (err) {
+            applyTheme(person?.theme);
+            throw err;
+        }
         await reload();
     });
 

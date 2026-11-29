@@ -6,7 +6,7 @@ const en: typeof de = {
     common: { cancel: 'Cancel', edit: 'Edit', delete: 'Delete', loading: 'Loading …' },
     unreachable: "The family hub can't be reached right now (it may be restarting). Trying again …",
     languages: { de: 'Deutsch', en: 'English' },
-    themes: { aurora: 'Aurora' },
+    themes: { aurora: 'Aurora', light: 'Light', pastel: 'Pastel' },
     nav: { start: 'Start', settings: 'Settings', logout: 'Log out' },
     login: {
         tab: 'Log in',

@@ -4,7 +4,7 @@ const de = {
     common: { cancel: 'Abbrechen', edit: 'Bearbeiten', delete: 'Löschen', loading: 'Laden …' },
     unreachable: 'Der Familien-Hub ist gerade nicht erreichbar (er startet vielleicht neu). Es wird weiter versucht …',
     languages: { de: 'Deutsch', en: 'English' },
-    themes: { aurora: 'Aurora' },
+    themes: { aurora: 'Aurora', light: 'Hell', pastel: 'Pastell' },
     nav: { start: 'Start', settings: 'Einstellungen', logout: 'Abmelden' },
     login: {
         tab: 'Anmelden',
