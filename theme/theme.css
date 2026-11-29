@@ -183,12 +183,15 @@
     transition: opacity 0.2s;
   }
 
-  .btn-primary:hover {
+  .btn-primary:hover:not(:disabled) {
     opacity: 0.9;
   }
 
+  /* Greyed, not faded: half opacity left a pastel button nearly invisible on white (1.25:1). Muted on the pressed
+     tint stays readable in every theme */
   .btn-primary:disabled {
-    opacity: 0.5;
+    background: var(--fh-pressed);
+    color: var(--fh-muted);
     cursor: default;
   }
 }

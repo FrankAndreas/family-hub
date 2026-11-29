@@ -1,5 +1,5 @@
 import { applyTheme, THEMES } from 'family-hub-theme';
-import { useState, type FormEvent } from 'react';
+import { useRef, useState, type FormEvent } from 'react';
 import { useTranslation } from 'react-i18next';
 import api from '../api';
 import { useAuth } from '../AuthContext';
@@ -62,16 +62,35 @@ export default function Settings() {
         await reload();
     });
 
+    // The theme picked last: shown at once and in the select. Saves go one after another, so the hub ends with the
+    // last pick, and only the last one's answer reloads (two quick picks flicked back to the first, 2026-11-29)
+    const [picked, setPicked] = useState<string | null>(null);
+    const picks = useRef(0);
+    const latest = useRef<string | null>(null);
+    const saving = useRef<Promise<unknown>>(Promise.resolve());
     const setTheme = (theme: string) => other.run(async () => {
-        // Shown at once; the saved one comes back with reload (and a failed save puts the person's own back)
+        const pick = ++picks.current;
+        latest.current = theme;
+        setPicked(theme);
         applyTheme(theme);
+        const saved = saving.current.catch(() => undefined).then(() => api.patch('/api/me', { theme }));
+        saving.current = saved;
         try {
-            await api.patch('/api/me', { theme });
+            await saved;
         } catch (err) {
-            applyTheme(person?.theme);
+            if (pick === picks.current) {
+                // A failed save shows what the hub has (an earlier pick may have been saved)
+                await reload();
+                if (pick === picks.current) setPicked(null);
+            }
             throw err;
         }
-        await reload();
+        if (pick === picks.current) {
+            await reload();
+            // A pick made while reloading keeps its own look; the reload just ended shows the older one
+            if (pick === picks.current) setPicked(null);
+            else applyTheme(latest.current);
+        }
     });
 
     const logoutEverywhere = async () => {
@@ -121,7 +140,7 @@ export default function Settings() {
                     </label>
                     {/* Shown once there is more than one theme to pick from (themes design 2026-11-28) */}
                     {THEMES.length > 1 && <label className="text-sm text-muted">{t('settings.theme')}
-                        <select className={INPUT} value={person?.theme ?? 'aurora'} onChange={e => void setTheme(e.target.value)}>
+                        <select className={INPUT} value={picked ?? person?.theme ?? 'aurora'} onChange={e => void setTheme(e.target.value)}>
                             {THEMES.map(theme => <option key={theme} value={theme}>{t(`themes.${theme}`, { defaultValue: theme })}</option>)}
                         </select>
                     </label>}
