@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { ADMIN_PIN, logIn } from './helpers';
+import { ADMIN_PIN, logIn, newPerson, useTheme } from './helpers';
 
 // Themes (design 2026-11-28): the page carries the person's theme from who is logged in; logged out, the default
 const remembered = (page: import('@playwright/test').Page) => page.evaluate(() => localStorage.getItem('family-theme'));
@@ -53,4 +53,13 @@ test('the navigation shows which link is active and where the pointer is', async
     expect(inactive).not.toBe(active);
     await page.getByRole('link', { name: 'Settings', exact: true }).hover();
     await expect.poll(() => color('Settings')).toBe(active);
+});
+
+// The light themes' rounded font ships in the package and loads from the page's own origin
+test('the light themes load their font', async ({ page }) => {
+    const name = await newPerson(page, 'Fonta');
+    await logIn(page, name, '4826');
+    await useTheme(page, 'pastel');
+    await expect.poll(() => page.evaluate(() => document.fonts.load('16px Nunito').then(f => f.length))).toBeGreaterThan(0);
+    expect(await page.evaluate(() => getComputedStyle(document.body).fontFamily)).toMatch(/^"?Nunito/);
 });

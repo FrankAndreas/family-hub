@@ -33,6 +33,13 @@ Colours (`bg-*`, `text-*`, `border-*`, ..., with opacity like `bg-danger/15`): `
 `shadow-card`, `backdrop-blur-glass`; font `font-sans`. A person's own colour and chart series colours are data, not
 roles.
 
+## Font
+
+The light themes (`light`, `pastel`) use Nunito (variable, latin subset; SIL Open Font License, `fonts/OFL.txt`),
+shipped in `fonts/` and declared in `theme.css`. The app's bundler emits it as an asset of the app itself, so it loads
+from the app's own origin (`default-src 'self'` covers it; no font CDN). An app that links the package from a folder
+in development (as the hub with `file:../theme`) must let its dev server serve that folder (Vite `server.fs.allow`).
+
 ## A new version
 
 Change `package.json`'s version, merge, then push the tag `theme-v<version>`: the release workflow packs this folder

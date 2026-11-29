@@ -15,8 +15,8 @@ logger = logging.getLogger(__name__)
 
 Language = Literal["de", "en"]
 # The apps' looks (family-hub-theme); a person without a choice gets the default
-Theme = Literal["aurora"]
-THEMES: tuple[str, ...] = ("aurora",)
+Theme = Literal["aurora", "light", "pastel"]
+THEMES: tuple[str, ...] = ("aurora", "light", "pastel")
 DEFAULT_THEME = "aurora"
 # https, or plain http only for a development server on this machine (as an app's address on a tile)
 _PUBLIC_URL = re.compile(r"^(https://[^\s/]+|http://(localhost|127\.0\.0\.1)(:\d+)?)(/\S*)?$")

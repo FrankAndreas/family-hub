@@ -37,3 +37,13 @@ describe('family-hub-theme', () => {
         expect(JSON.parse((list ?? '[]').replace(/'/g, '"'))).toEqual([...THEMES]);
     });
 });
+
+describe('the light themes font', () => {
+    it('ships with the package', () => {
+        expect(JSON.parse(read('package.json')).files).toContain('fonts');
+        expect(fs.existsSync(new URL('../../theme/fonts/nunito-latin.woff2', import.meta.url))).toBe(true);
+        expect(fs.existsSync(new URL('../../theme/fonts/OFL.txt', import.meta.url))).toBe(true);
+        expect(css).toMatch(/@font-face\s*\{[^}]*font-family: 'Nunito';[^}]*url\('\.\/fonts\/nunito-latin\.woff2'\)/);
+        for (const theme of ['light', 'pastel']) expect(block(theme)).toContain("--fh-font-sans: 'Nunito'");
+    });
+});
