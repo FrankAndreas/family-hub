@@ -3,10 +3,12 @@ import { useRef, useState, type FormEvent } from 'react';
 import { useTranslation } from 'react-i18next';
 import api from '../api';
 import { useAuth } from '../AuthContext';
+import ColorInput from '../components/ColorInput';
 import PeopleSettings from '../components/PeopleSettings';
 import PinInput from '../components/PinInput';
 import { usePageTitle } from '../pageTitle';
 import TilesSettings from '../components/TilesSettings';
+import { DEFAULT_PERSON_COLOR } from '../person';
 import type { Person } from '../types';
 import { BUTTON, BUTTON_DANGER, CARD, ERROR, INPUT } from '../ui';
 import { useAction, useResource } from '../useApi';
@@ -59,6 +61,21 @@ export default function Settings() {
 
     const setLanguage = (language: string) => other.run(async () => {
         await api.patch('/api/me', { language });
+        await reload();
+    });
+
+    // The colour input commits once after the picker stops, so no ordering of saves is needed; a failed save shows
+    // what the hub has
+    const [colorKey, setColorKey] = useState(0);
+    const setColor = (color: string) => other.run(async () => {
+        try {
+            await api.patch('/api/me', { color });
+        } catch (err) {
+            await reload();
+            // The input keeps the unsaved colour while the hub's value is unchanged: start it over from the hub's
+            setColorKey(k => k + 1);
+            throw err;
+        }
         await reload();
     });
 
@@ -144,6 +161,10 @@ export default function Settings() {
                             {THEMES.map(theme => <option key={theme} value={theme}>{t(`themes.${theme}`, { defaultValue: theme })}</option>)}
                         </select>
                     </label>}
+                    <label className="text-sm text-muted">
+                        <span className="block">{t('settings.color')}</span>
+                        <ColorInput key={colorKey} label={t('settings.color')} value={person?.color ?? DEFAULT_PERSON_COLOR} onCommit={c => void setColor(c)} />
+                    </label>
                     <button type="button" className={BUTTON_DANGER} onClick={() => void logoutEverywhere()}>{t('settings.logoutEverywhere')}</button>
                 </div>
                 {other.error && <p role="alert" className={ERROR}>{other.error}</p>}

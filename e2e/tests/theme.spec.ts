@@ -189,3 +189,50 @@ test('two quick theme picks end with the second', async ({ page }) => {
     await expect(page.locator('html')).toHaveAttribute('data-theme', 'light');
     await expect(select).toHaveValue('light');
 });
+
+// A person's own colour (design 2026-11-29): picked in Settings, saved once after the picker stops, reset via the API
+const COLOUR = (page: import('@playwright/test').Page) => page.getByLabel('My colour');
+const patchesOfMe = (page: import('@playwright/test').Page) => {
+    const bodies: unknown[] = [];
+    page.on('request', r => { if (r.method() === 'PATCH' && r.url().endsWith('/api/me')) bodies.push(r.postDataJSON()); });
+    return bodies;
+};
+
+test('a person picks their colour in Settings', async ({ page }) => {
+    const name = await newPerson(page, 'Cora');
+    await logIn(page, name, '4826');
+    await page.getByRole('link', { name: 'Settings' }).click();
+    const patches = patchesOfMe(page);
+    await COLOUR(page).fill('#ff8800');
+    await expect.poll(() => patches.length, { timeout: 2000 }).toBe(1);
+    await page.waitForTimeout(1000);
+    expect(patches).toEqual([{ color: '#ff8800' }]);
+    await page.reload();
+    await page.getByRole('link', { name: 'Settings' }).click();
+    await expect(COLOUR(page)).toHaveValue('#ff8800');
+    const reset = await page.request.patch('/api/me', { data: { color: null }, headers: { 'X-Requested-With': 'hub' } });
+    expect(reset.ok()).toBe(true);
+});
+
+test('a person without a colour sees the default', async ({ page }) => {
+    const name = await newPerson(page, 'Dora');
+    await logIn(page, name, '4826');
+    await page.getByRole('link', { name: 'Settings' }).click();
+    const patches = patchesOfMe(page);
+    await expect(COLOUR(page)).toHaveValue('#64748b');
+    await page.waitForTimeout(1000);
+    expect(patches).toEqual([]);
+});
+
+test('a failed colour save shows the hub\'s colour', async ({ page }) => {
+    const name = await newPerson(page, 'Fela');
+    await logIn(page, name, '4826');
+    await page.getByRole('link', { name: 'Settings' }).click();
+    await page.route('**/api/me', async route => {
+        if (route.request().method() === 'PATCH') return route.fulfill({ status: 500, json: { detail: 'boom' } });
+        await route.fallback();
+    });
+    await COLOUR(page).fill('#00aa00');
+    await expect(page.getByRole('alert')).toBeVisible();
+    await expect(COLOUR(page)).toHaveValue('#64748b');
+});
