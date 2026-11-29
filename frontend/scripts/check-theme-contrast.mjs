@@ -14,7 +14,7 @@ const PAIRS = [
     ['on-accent', 'button-from', TEXT],
     ['on-accent', 'button-to', TEXT],
     // Solid fills carry text-page ("today" in the planner is page on accent-2)
-    ...['accent', 'accent-2', ...STATES].map(bg => ['page', bg, TEXT]),
+    ...['accent', 'accent-2', 'accent-3', ...STATES].map(bg => ['page', bg, TEXT]),
     ...['accent', ...STATES].flatMap(fg => ['page', 'surface'].map(bg => [fg, bg, TEXT])),
     ...STATES.map(state => [state, [state, 0.15], TEXT]),
     ['line-strong', 'surface', OUTLINE],
@@ -84,7 +84,7 @@ function selfTest() {
     const close = (x, y) => Math.abs(x - y) < 0.02;
     const roles = muted => `[data-theme='t'] { --fh-page: #ffffff; --fh-surface: #ffffff; --fh-field: #ffffff; --fh-ink: #000000;
         --fh-muted: ${muted}; --fh-on-accent: #ffffff; --fh-button-from: #000000; --fh-button-to: #000000; --fh-accent: #000000;
-        --fh-accent-2: #000000; --fh-success: #000000; --fh-danger: #000000; --fh-warning: #000000; --fh-line-strong: #000000; }`;
+        --fh-accent-2: #000000; --fh-accent-3: #000000; --fh-success: #000000; --fh-danger: #000000; --fh-warning: #000000; --fh-line-strong: #000000; }`;
     const found = failures(roles('#999999'));
     const failed = [
         !close(contrast('#000000', '#ffffff'), 21) && 'black on white is 21',

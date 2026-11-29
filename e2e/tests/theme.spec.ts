@@ -91,3 +91,14 @@ test('a person picks a theme in Settings', async ({ page }) => {
     await expect(html).toHaveAttribute('data-theme', 'aurora');
     await expect.poll(() => remembered(page)).toBe('aurora');
 });
+
+// On a white card a 1px border changing colour is hard to see: a focused field also gets a ring (review 2026-11-29)
+test('a focused field shows a ring in the light themes', async ({ page }) => {
+    const name = await newPerson(page, 'Fia');
+    await logIn(page, name, '4826');
+    await useTheme(page, 'light');
+    await page.getByRole('link', { name: 'Settings' }).click();
+    const field = page.getByLabel('Current PIN', { exact: true });
+    await field.focus();
+    await expect.poll(() => field.evaluate(e => getComputedStyle(e).boxShadow)).toMatch(/rgb.*\dpx/);
+});

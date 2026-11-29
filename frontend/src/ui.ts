@@ -1,7 +1,8 @@
 // Shared Tailwind classes, so forms and cards look the same everywhere (the theme's roles, family-hub-theme)
-// line-strong: a field's outline reaches 3:1 on the cards (WCAG for controls); colours by role (family-hub-theme)
+// line-strong: a field's outline reaches 3:1 on the cards (WCAG for controls); focus adds a 2px accent ring, since a
+// border changing colour is hard to see on a white card (light themes review 2026-11-29)
 export const FIELD =
-    'rounded-control border border-line-strong bg-field p-2 text-ink focus:border-accent focus:outline-none';
+    'rounded-control border border-line-strong bg-field p-2 text-ink focus:border-accent focus:outline-none focus:ring-2 focus:ring-accent';
 export const INPUT = `${FIELD} w-full`;
 export const BUTTON = 'btn-primary';
 export const BUTTON_SECONDARY =
