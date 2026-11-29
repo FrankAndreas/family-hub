@@ -1,6 +1,6 @@
 # Two light themes for the family apps ("Light" and "Pastel")
 
-Status: worked out with the user in chat on 2026-11-29 (builder check done); waiting for their approval. Points marked "my call" are the
+Status: worked out with the user in chat on 2026-11-29 (builder check done); approved by the user 2026-11-29. Points marked "my call" are the
 author's. Builds on `2026-11-28-themes-design.md` (roles, package, theme per person), which is done in all apps.
 
 ## Intent
