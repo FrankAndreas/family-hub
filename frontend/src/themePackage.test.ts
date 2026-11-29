@@ -58,7 +58,7 @@ describe('theme-init', () => {
     });
 });
 
-describe('the light themes font', () => {
+describe('the light themes font, built', () => {
     it('is never inlined into the CSS (the apps\' CSP has no data: fonts)', () => {
         // Vite inlines assets under build.assetsInlineLimit (4 KiB unless an app raises it; the hub doesn't)
         expect(fs.statSync(new URL('../../theme/fonts/nunito-latin.woff2', import.meta.url)).size).toBeGreaterThan(4096);

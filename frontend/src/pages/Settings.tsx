@@ -66,9 +66,11 @@ export default function Settings() {
     // last pick, and only the last one's answer reloads (two quick picks flicked back to the first, 2026-11-29)
     const [picked, setPicked] = useState<string | null>(null);
     const picks = useRef(0);
+    const latest = useRef<string | null>(null);
     const saving = useRef<Promise<unknown>>(Promise.resolve());
     const setTheme = (theme: string) => other.run(async () => {
         const pick = ++picks.current;
+        latest.current = theme;
         setPicked(theme);
         applyTheme(theme);
         const saved = saving.current.catch(() => undefined).then(() => api.patch('/api/me', { theme }));
@@ -77,15 +79,17 @@ export default function Settings() {
             await saved;
         } catch (err) {
             if (pick === picks.current) {
-                // A failed save puts the person's own back
-                setPicked(null);
-                applyTheme(person?.theme);
+                // A failed save shows what the hub has (an earlier pick may have been saved)
+                await reload();
+                if (pick === picks.current) setPicked(null);
             }
             throw err;
         }
         if (pick === picks.current) {
             await reload();
-            setPicked(null);
+            // A pick made while reloading keeps its own look; the reload just ended shows the older one
+            if (pick === picks.current) setPicked(null);
+            else applyTheme(latest.current);
         }
     });
 

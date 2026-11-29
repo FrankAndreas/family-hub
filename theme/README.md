@@ -39,7 +39,8 @@ roles. Every theme passes `frontend/scripts/check-theme-contrast.mjs` (WCAG AA) 
 ## 1.1.1
 
 A disabled `.btn-primary` is greyed (`pressed` background, `muted` text) instead of half transparent; `theme-init.js`
-also sets the browser bar's colour from the first paint. Nothing to change in an app but the version.
+also sets the browser bar's colour from the first paint. In an app: the version, and no `disabled:opacity-*` on a
+`.btn-primary` (Tailwind's utilities win over the theme's components, so it would fade the greyed button again).
 
 ## From 1.0.0 to 1.1.0
 

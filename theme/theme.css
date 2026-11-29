@@ -183,7 +183,7 @@
     transition: opacity 0.2s;
   }
 
-  .btn-primary:hover {
+  .btn-primary:hover:not(:disabled) {
     opacity: 0.9;
   }
 

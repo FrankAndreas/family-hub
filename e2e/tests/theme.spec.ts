@@ -155,9 +155,12 @@ test('the browser bar has the remembered theme at once', async ({ page }) => {
     let release = () => {};
     const held = new Promise<void>(resolve => { release = resolve; });
     await page.route('**/api/me', async route => { await held; await route.fallback(); });
-    await page.reload({ waitUntil: 'domcontentloaded' });
-    await expect(page.locator('meta[name="theme-color"]')).toHaveAttribute('content', '#fbf7f1');
-    release();
+    try {
+        await page.reload({ waitUntil: 'domcontentloaded' });
+        await expect(page.locator('meta[name="theme-color"]')).toHaveAttribute('content', '#fbf7f1');
+    } finally {
+        release();
+    }
 });
 
 // Two picks in a row: the page ends with the second, even when the first one's answer comes later
@@ -171,9 +174,18 @@ test('two quick theme picks end with the second', async ({ page }) => {
         await route.fallback();
     });
     const select = page.getByLabel('Theme');
+    // Both saves answered, then the page's own reload of who is logged in
+    const settled = new Promise<void>(resolve => {
+        let answered = 0;
+        page.on('response', r => {
+            if (!r.url().endsWith('/api/me')) return;
+            if (r.request().method() === 'PATCH') answered += 1;
+            else if (answered === 2) resolve();
+        });
+    });
     await select.selectOption({ label: 'Pastel' });
     await select.selectOption({ label: 'Light' });
-    await page.waitForTimeout(1500);
+    await settled;
     await expect(page.locator('html')).toHaveAttribute('data-theme', 'light');
     await expect(select).toHaveValue('light');
 });
