@@ -20,7 +20,9 @@ describe('applyTheme', () => {
     afterEach(() => vi.unstubAllGlobals());
 
     it('applies and remembers a known theme', () => {
-        expect(THEMES).toContain('aurora');
+        expect(THEMES).toEqual(['aurora', 'light', 'pastel']);
+        expect(applyTheme('pastel')).toBe('pastel');
+        expect(html.dataset.theme).toBe('pastel');
         expect(applyTheme('aurora')).toBe('aurora');
         expect(html.dataset.theme).toBe('aurora');
         expect(saved['family-theme']).toBe('aurora');

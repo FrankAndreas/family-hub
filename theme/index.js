@@ -1,5 +1,5 @@
 // family-hub-theme: which theme the page shows. Kept in step with theme-init.js (which runs before the page renders).
-export const THEMES = Object.freeze(['aurora']);
+export const THEMES = Object.freeze(['aurora', 'light', 'pastel']);
 export const DEFAULT_THEME = 'aurora';
 const KEY = 'family-theme';
 
