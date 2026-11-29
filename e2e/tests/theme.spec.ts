@@ -63,3 +63,13 @@ test('the light themes load their font', async ({ page }) => {
     await expect.poll(() => page.evaluate(() => document.fonts.load('16px Nunito').then(f => f.length))).toBeGreaterThan(0);
     expect(await page.evaluate(() => getComputedStyle(document.body).fontFamily)).toMatch(/^"?Nunito/);
 });
+
+// The phone's browser bar follows the theme, from the first paint on (theme-init) and on a change (applyTheme)
+test('the browser bar takes the theme colour', async ({ page }) => {
+    const name = await newPerson(page, 'Bara');
+    await logIn(page, name, '4826');
+    const bar = page.locator('meta[name="theme-color"]');
+    await expect(bar).toHaveAttribute('content', '#0f172a');
+    await useTheme(page, 'pastel');
+    await expect(bar).toHaveAttribute('content', '#fbf7f1');
+});
