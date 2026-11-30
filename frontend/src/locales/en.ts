@@ -38,6 +38,7 @@ const en: typeof de = {
         none: 'No apps yet. Parents add them in the settings.',
     },
     settings: {
+        color: 'My colour',
         theme: 'Theme',
         myPin: 'My PIN',
         oldPin: 'Current PIN',

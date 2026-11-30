@@ -36,6 +36,7 @@ const de = {
         none: 'Noch keine Apps. Eltern fügen sie in den Einstellungen hinzu.',
     },
     settings: {
+        color: 'Meine Farbe',
         theme: 'Thema',
         myPin: 'Meine PIN',
         oldPin: 'Bisherige PIN',

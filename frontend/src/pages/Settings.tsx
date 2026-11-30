@@ -3,10 +3,12 @@ import { useRef, useState, type FormEvent } from 'react';
 import { useTranslation } from 'react-i18next';
 import api from '../api';
 import { useAuth } from '../AuthContext';
+import ColorInput from '../components/ColorInput';
 import PeopleSettings from '../components/PeopleSettings';
 import PinInput from '../components/PinInput';
 import { usePageTitle } from '../pageTitle';
 import TilesSettings from '../components/TilesSettings';
+import { DEFAULT_PERSON_COLOR } from '../person';
 import type { Person } from '../types';
 import { BUTTON, BUTTON_DANGER, CARD, ERROR, INPUT } from '../ui';
 import { useAction, useResource } from '../useApi';
@@ -60,6 +62,27 @@ export default function Settings() {
     const setLanguage = (language: string) => other.run(async () => {
         await api.patch('/api/me', { language });
         await reload();
+    });
+
+    // Colour saves go one after another, so the hub ends with the last one; only the last one's answer reloads. A
+    // failed save shows what the hub has (the input starts over from it)
+    const [colorKey, setColorKey] = useState(0);
+    const colorSaves = useRef(0);
+    const colorSaving = useRef<Promise<unknown>>(Promise.resolve());
+    const setColor = (color: string) => other.run(async () => {
+        const save = ++colorSaves.current;
+        const saved = colorSaving.current.catch(() => undefined).then(() => api.patch('/api/me', { color }));
+        colorSaving.current = saved;
+        try {
+            await saved;
+        } catch (err) {
+            if (save === colorSaves.current) {
+                await reload();
+                setColorKey(k => k + 1);
+            }
+            throw err;
+        }
+        if (save === colorSaves.current) await reload();
     });
 
     // The theme picked last: shown at once and in the select. Saves go one after another, so the hub ends with the
@@ -144,6 +167,10 @@ export default function Settings() {
                             {THEMES.map(theme => <option key={theme} value={theme}>{t(`themes.${theme}`, { defaultValue: theme })}</option>)}
                         </select>
                     </label>}
+                    <label className="text-sm text-muted">
+                        <span className="block">{t('settings.color')}</span>
+                        <ColorInput key={colorKey} label={t('settings.color')} value={person?.color ?? DEFAULT_PERSON_COLOR} onCommit={c => void setColor(c)} />
+                    </label>
                     <button type="button" className={BUTTON_DANGER} onClick={() => void logoutEverywhere()}>{t('settings.logoutEverywhere')}</button>
                 </div>
                 {other.error && <p role="alert" className={ERROR}>{other.error}</p>}
