@@ -2,12 +2,12 @@ import AxeBuilder from '@axe-core/playwright';
 import { expect, test, type Page } from '@playwright/test';
 import { ADMIN_PIN, logIn } from './helpers';
 
-// The wall (spec 2026-12-02 wall view): no login, a rotation of clock & weather and photos (no planner in the tests),
+// The wall (spec 2026-12-02 wall view): no login, a rotation of calendar (serve.py's fake planner), clock and photos,
 // a tap holds, night is black. Its settings are the family's one row, so these tests run one after another
 test.describe.configure({ mode: 'serial' });
 
 const BASE = {
-    latitude: null, longitude: null, calendar_seconds: 30, clock_seconds: 5, photo_seconds: 5, photos_per_round: 1,
+    latitude: null, longitude: null, calendar_seconds: 5, clock_seconds: 5, photo_seconds: 5, photos_per_round: 1,
     hold_minutes: 1, night_from: null, night_to: null, night_style: 'dim', theme: 'aurora',
 };
 
@@ -21,6 +21,7 @@ async function wallSettings(page: Page, change: Partial<typeof BASE> = {}) {
 }
 
 const TIME = /^\d\d:\d\d$/;
+const hhmm = (moment: Date) => `${String(moment.getHours()).padStart(2, '0')}:${String(moment.getMinutes()).padStart(2, '0')}`;
 
 test.afterAll(async ({ browser }) => {
     const page = await browser.newPage();
@@ -28,10 +29,12 @@ test.afterAll(async ({ browser }) => {
     await page.close();
 });
 
-test('rotates from the clock to a photo, without a login', async ({ page }) => {
+test('rotates from the calendar to the clock and a photo, without a login', async ({ page }) => {
     await wallSettings(page);
     await page.goto('/wall');
     const wall = page.getByRole('main', { name: 'Wall' });
+    await expect(wall.getByRole('heading', { name: /^Today · / })).toBeVisible();
+    await expect(wall.getByRole('heading')).toHaveCount(0, { timeout: 8_000 });
     await expect(wall.getByText(TIME)).toBeVisible();
     await expect(wall.locator('img')).toBeVisible({ timeout: 10_000 });
     expect(await wall.locator('img').evaluate((img: HTMLImageElement) => img.naturalWidth)).toBe(800);
@@ -41,7 +44,7 @@ test('a tap holds the screen', async ({ page }) => {
     await wallSettings(page);
     await page.goto('/wall');
     const wall = page.getByRole('main', { name: 'Wall' });
-    await expect(wall.locator('img')).toBeVisible({ timeout: 10_000 });
+    await expect(wall.locator('img')).toBeVisible({ timeout: 15_000 });
     await wall.click();
     // Longer than a screen's 5 s, checked all along (an assertion that retries would wait for the next round's photo)
     for (let i = 0; i < 14; i++) {
@@ -51,19 +54,45 @@ test('a tap holds the screen', async ({ page }) => {
 });
 
 test('black at night, a tap wakes it', async ({ page }) => {
-    await wallSettings(page, { night_from: '00:00', night_to: '23:59', night_style: 'black' });
+    // An hour either side of now: night at any time of day (a window across midnight included)
+    const now = Date.now();
+    await wallSettings(page, { night_from: hhmm(new Date(now - 3_600_000)), night_to: hhmm(new Date(now + 3_600_000)), night_style: 'black' });
     await page.goto('/wall');
     const wall = page.getByRole('main', { name: 'Wall' });
     await expect(wall).toBeVisible();
     await expect(wall.getByText(TIME)).toHaveCount(0);
     await wall.click();
-    await expect(wall.getByText(TIME)).toBeVisible();
+    // Awake: the rotation's first screen (the calendar, with its corner clock and event times)
+    await expect(wall.getByText(TIME).first()).toBeVisible();
+});
+
+test('a long title is cut on one line, and a full day ends with "+ n more"', async ({ page }) => {
+    await wallSettings(page, { calendar_seconds: 60 });
+    await page.goto('/wall');
+    const wall = page.getByRole('main', { name: 'Wall' });
+    const title = wall.getByText(/^Elternabend in der Schule/);
+    await expect(title).toBeVisible();
+    const box = await title.evaluate(el => ({ cut: el.scrollWidth > el.clientWidth, lines: Math.round(el.getBoundingClientRect().height / parseFloat(getComputedStyle(el).lineHeight)) }));
+    expect(box).toEqual({ cut: true, lines: 1 });
+    await expect(wall.getByText('+ 3 more')).toBeVisible();
+    await expect(wall.getByText(/^Termin \d$/)).toHaveCount(6);
+});
+
+test('the settings refuse a location that is no number', async ({ page }) => {
+    await logIn(page, 'Admin', ADMIN_PIN);
+    await page.getByRole('link', { name: 'Settings' }).click();
+    const section = page.locator('section', { has: page.getByRole('heading', { name: 'Wall', exact: true }) });
+    await section.getByLabel('Latitude').fill('abc');
+    await section.getByLabel('Longitude').fill('8.54');
+    await section.getByRole('button', { name: 'Save' }).click();
+    await expect(section.getByRole('alert')).toHaveText(/as numbers/);
+    await expect(section.getByRole('status')).toHaveCount(0);
 });
 
 test('no accessibility violations on the wall', async ({ page }) => {
-    await wallSettings(page);
+    await wallSettings(page, { calendar_seconds: 60 });
     await page.goto('/wall');
-    await expect(page.getByRole('main', { name: 'Wall' }).getByText(TIME)).toBeVisible();
+    await expect(page.getByRole('main', { name: 'Wall' }).getByText('+ 3 more')).toBeVisible();
     const { violations } = await new AxeBuilder({ page })
         .withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa', 'best-practice'])
         .analyze();

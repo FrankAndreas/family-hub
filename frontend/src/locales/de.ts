@@ -124,6 +124,7 @@ const de = {
         intro: 'Der Bildschirm an der Wand, ohne Anmeldung und nur zu Hause: {{address}}',
         location: 'Ort für das Wetter',
         locationHint: 'Leer: kein Wetter. Auf ~1 km gerundet; nur das geht an Open-Meteo.',
+        badLocation: 'Breiten- und Längengrad als Zahl, z. B. 47.38 und 8.54 (oder beide leer: kein Wetter).',
         latitude: 'Breitengrad',
         longitude: 'Längengrad',
         times: 'Anzeigedauer',

@@ -2,6 +2,7 @@ import { THEMES } from 'family-hub-theme';
 import { useState, type FormEvent } from 'react';
 import { useTranslation } from 'react-i18next';
 import api from '../api';
+import { parseCoordinate } from '../wall/coordinate';
 import { BUTTON, CARD, ERROR, INPUT } from '../ui';
 import { useAction, useResource } from '../useApi';
 
@@ -50,10 +51,16 @@ function WallForm({ initial }: { initial: Settings }) {
 
     const submit = async (e: FormEvent) => {
         e.preventDefault();
-        const number = (value: string) => (value.trim() === '' ? null : Number(value.replace(',', '.')));
+        const latitude = parseCoordinate(lat);
+        const longitude = parseCoordinate(lon);
+        if (latitude === 'invalid' || longitude === 'invalid') {
+            save.setError(t('wallSettings.badLocation'));
+            setSaved(false);
+            return;
+        }
         const ok = await save.run(async () => {
             // The hub's answer: the coordinates as kept (rounded)
-            const res = await api.put<Settings>('/api/wall/settings', { ...form, latitude: number(lat), longitude: number(lon) });
+            const res = await api.put<Settings>('/api/wall/settings', { ...form, latitude, longitude });
             setForm(res.data);
             setLat(res.data.latitude?.toString() ?? '');
             setLon(res.data.longitude?.toString() ?? '');
