@@ -120,6 +120,30 @@ menus from time to time.
 An app stays home-only when the tunnel has no route for it (like family-budget-dashboard). Give such an app no
 outside address in the hub.
 
+### The wall
+
+`https://home.local.<domain>/wall` is the screen on the wall: today's and tomorrow's events from the planner, clock
+and weather, and photos, in turn; dimmed or black at night. It needs no login and answers at home only. Parents set
+the place for the weather, how long each screen shows, the night and the wall's theme in Einstellungen → Wand.
+
+1. **Calendar**: `PLANNER_URL=http://<NAS_IP>:8090` in `.env` (the planner's port). The planner answers only the names
+   in its `ALLOWED_HOSTS`, so add the NAS IP there too, in the planner's `.env`:
+   `ALLOWED_HOSTS=kalender.local.<domain>,<NAS_IP>`. Without it the calendar screen stays away and the hub's log says
+   so.
+2. **Photos**: in `compose.yaml`, un-comment the read-only mount under the backend's `volumes` and put in the folder
+   (e.g. a Synology Photos shared album's folder `/volume1/photo/Familie/Rahmen`); then `PHOTO_DIR=/photos` in
+   `.env`. Subfolders count; Synology's `@eaDir`, `#recycle` and `#snapshot` don't. The hub keeps scaled copies in
+   `data/photo-cache/` (at most ~500 MB). The backend's user (PUID) needs read access to the folder.
+3. **Only under the hub's name**: `WALL_HOSTS=home.local.<domain>`. The wall shows photos and events without a login,
+   so a web page opened at home mustn't reach them under a name of its own (DNS rebinding). The backend warns at the
+   start while it's empty.
+4. Restart: `sudo docker compose up -d`.
+
+**The iPad** (landscape): open `https://home.local.<domain>/wall` in Safari, Share → *Add to Home Screen*, and start it
+from there. Settings → Display & Brightness → Auto-Lock: *Never*; Accessibility → Guided Access on, then triple-click
+in the wall to keep the iPad on it. **The Raspberry Pi**: Chromium in kiosk mode,
+`chromium --kiosk https://home.local.<domain>/wall`. Both reload the wall once a night, so updates arrive by themselves.
+
 ### Where the data is, and backups
 
 `data/` holds the database `hub.db` and `signing-key.pem`; `.env` holds the settings and secrets (the Resend key).

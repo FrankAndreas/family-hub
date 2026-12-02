@@ -27,6 +27,9 @@ same stack and look. German by default, English per person.
   (past Cloudflare Access) can't take over the family's accounts.
 - **Start page**: at home every app, linking to its home address; outside only the apps with an outside address. An
   app without a tunnel route is home-only, and its address never leaves the house.
+- **The wall** (`/wall`): the screen on the wall, without a login and at home only. In turn today's and tomorrow's
+  events from family-planner, clock and weather (Open-Meteo, asked by the hub with the place rounded to ~1 km), and
+  photos from a NAS folder, scaled down by the hub. A tap holds a screen; at night it's dimmed or black.
 
 Design: [docs/superpowers/specs/2026-10-29-family-hub-design.md](docs/superpowers/specs/2026-10-29-family-hub-design.md).
 Running it on the NAS: [README_DOCKER.md](README_DOCKER.md).
