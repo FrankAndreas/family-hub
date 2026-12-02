@@ -10,6 +10,7 @@ import { useNow } from '../wall/useNow';
 import ClockScreen from '../wall/ClockScreen';
 import { useNightlyReload } from '../wall/nightlyReload';
 import PhotoScreen from '../wall/PhotoScreen';
+import { localDay, pickDays } from '../wall/format';
 import { buildCycle, holdUntil, isNight, wakeUntil } from '../wall/rotation';
 import type { WallConfig, WallDay, Weather } from '../wall/types';
 
@@ -39,12 +40,15 @@ const probe = () => api.get('/api/wall/config');
 // a tap holds the screen for a while; at night dim or black, a tap wakes it for 2 minutes
 export default function Wall() {
     const { t } = useTranslation();
+    const now = useNow(15_000);
+    const today = localDay(now);
     const cfg = usePoll<WallConfig>('/api/wall/config', 5 * MINUTE);
-    const events = usePoll<{ days: WallDay[] }>('/api/wall/events', 5 * MINUTE, cfg?.screens.calendar ?? false);
+    // Asked again as soon as the date changes (the day in the address; the backend goes by its own clock)
+    const events = usePoll<{ days: WallDay[] }>(`/api/wall/events?day=${today}`, 5 * MINUTE, cfg?.screens.calendar ?? false);
+    const days = useMemo(() => pickDays(events?.days ?? [], today), [events, today]);
     const weather = usePoll<Weather>('/api/wall/weather', 30 * MINUTE, cfg?.screens.weather ?? false);
     const photos = usePoll<{ ids: string[] }>('/api/wall/photos', 30 * MINUTE, cfg?.screens.photos ?? false);
     const photoIds = useMemo(() => photos?.ids ?? [], [photos]);
-    const now = useNow(15_000);
     const [pos, setPos] = useState(0);
     const [cursor, setCursor] = useState(0);
     const [hold, setHold] = useState(0);
@@ -58,8 +62,8 @@ export default function Wall() {
     }, [cfg]);
 
     const cycle = useMemo(
-        () => (cfg ? buildCycle(cfg, { calendar: Boolean(events?.days.length), photos: photoIds.length }) : []),
-        [cfg, events, photoIds.length],
+        () => (cfg ? buildCycle(cfg, { calendar: days.today !== null, photos: photoIds.length }) : []),
+        [cfg, days, photoIds.length],
     );
     const slot = cycle.length ? cycle[pos % cycle.length] : null;
     const night = cfg !== null && now.getTime() >= wake && isNight(now, cfg.night_from, cfg.night_to);
@@ -102,8 +106,8 @@ export default function Wall() {
         screen = cfg?.night_style === 'dim'
             ? <div className="flex h-full items-center justify-center wall-black"><Clock className="wall-night-clock text-[14vw]" /></div>
             : <div className="wall-black h-full" />;
-    } else if (slot?.screen.kind === 'calendar' && events?.days.length) {
-        screen = <CalendarScreen days={events.days} />;
+    } else if (slot?.screen.kind === 'calendar' && days.today) {
+        screen = <CalendarScreen today={days.today} tomorrow={days.tomorrow} />;
     } else if (slot?.screen.kind === 'photo') {
         const id = photoAt(slot.screen.index);
         if (id) screen = <PhotoScreen key={id} id={id} onError={advance} />;

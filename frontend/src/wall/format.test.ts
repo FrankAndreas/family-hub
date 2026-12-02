@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { eventTime, hhmm, weatherIcon } from './format';
+import { eventTime, hhmm, localDay, pickDays, upcomingWeather, weatherIcon } from './format';
 import type { WallEvent } from './types';
 
 const timed = (start: Date, end: Date): WallEvent => ({
@@ -14,6 +14,10 @@ describe('eventTime', () => {
     it('the start on its own day', () => {
         expect(eventTime(timed(new Date(2026, 11, 2, 7, 5), new Date(2026, 11, 2, 8)), '2026-12-02'))
             .toEqual({ kind: 'at', time: '07:05' });
+    });
+    it('all day on a middle day of a multi-day timed event', () => {
+        expect(eventTime(timed(new Date(2026, 11, 4, 10), new Date(2026, 11, 6, 18)), '2026-12-05'))
+            .toEqual({ kind: 'allDay' });
     });
     it('the end on the next day', () => {
         expect(eventTime(timed(new Date(2026, 11, 2, 23), new Date(2026, 11, 3, 1, 30)), '2026-12-03'))
@@ -34,4 +38,32 @@ describe('weatherIcon', () => {
         expect(weatherIcon(95)).toBe('⛈️');
         expect(weatherIcon(1234)).toBe('🌡️');
     });
+});
+
+describe('pickDays', () => {
+    const day = (date: string) => ({ date, events: [] });
+    it('today and tomorrow as sent', () => {
+        expect(pickDays([day('2026-12-02'), day('2026-12-03')], '2026-12-02'))
+            .toEqual({ today: day('2026-12-02'), tomorrow: day('2026-12-03') });
+    });
+    it("after midnight, yesterday's answer shows its second day as today", () => {
+        expect(pickDays([day('2026-12-02'), day('2026-12-03')], '2026-12-03'))
+            .toEqual({ today: day('2026-12-03'), tomorrow: null });
+    });
+    it('nothing when the answer is older', () => {
+        expect(pickDays([day('2026-12-01'), day('2026-12-02')], '2026-12-03')).toEqual({ today: null, tomorrow: null });
+    });
+});
+
+describe('upcomingWeather', () => {
+    const d = (date: string) => ({ date, code: 0, max: 1, min: 0, rain: null });
+    it('the next three days after today', () => {
+        const days = ['2026-12-02', '2026-12-03', '2026-12-04', '2026-12-05'].map(d);
+        expect(upcomingWeather(days, '2026-12-02').map(x => x.date)).toEqual(['2026-12-03', '2026-12-04', '2026-12-05']);
+        expect(upcomingWeather(days, '2026-12-03').map(x => x.date)).toEqual(['2026-12-04', '2026-12-05']);
+    });
+});
+
+describe('localDay', () => {
+    it('the local date', () => expect(localDay(new Date(2026, 11, 2, 23, 59))).toBe('2026-12-02'));
 });

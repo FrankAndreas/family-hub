@@ -114,11 +114,14 @@ def prune(cache: Path, limit_bytes: int = CACHE_LIMIT) -> None:
 
 def _make(source: Path, target: Path) -> None:
     with Image.open(source) as original:
+        # The colour profile stays (iPhone photos are Display P3); it is no private data
+        profile = original.info.get("icc_profile")
         turned = ImageOps.exif_transpose(original)
         turned.thumbnail(SIZE)
         scaled = turned.convert("RGB")
     partial = target.with_suffix(f".{os.getpid()}.{threading.get_ident()}.tmp")
-    scaled.save(partial, "JPEG", quality=QUALITY)  # no exif= : the metadata stays behind
+    # No exif= : the metadata (GPS, camera) stays behind
+    scaled.save(partial, "JPEG", quality=QUALITY, **({"icc_profile": profile} if profile else {}))
     partial.replace(target)
 
 

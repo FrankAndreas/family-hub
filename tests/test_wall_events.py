@@ -125,3 +125,17 @@ def test_outage_new_day_404(client, planner, monkeypatch):
 def test_no_planner_404(client, configure):
     configure(PLANNER_URL=None)
     assert client.get("/api/wall/events").status_code == 404
+
+
+def test_one_dot_per_colour(client, planner, monkeypatch):
+    """One person's two calendars (Google and iCloud) carry the person's one colour: one dot, not two."""
+    monkeypatch.setattr(
+        wall_events,
+        "fetch_json",
+        lambda url, timeout=5: (
+            [{"id": 1, "color": "#ff0000"}, {"id": 2, "color": "#ff0000"}, {"id": 3, "color": "#00ff00"}]
+            if url.endswith("/api/calendars")
+            else [event("Fest", at(TODAY, 18), at(TODAY, 19), calendar_ids=(1, 2, 3))]
+        ),
+    )
+    assert days(client)[0]["events"][0]["colors"] == ["#ff0000", "#00ff00"]

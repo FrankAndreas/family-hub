@@ -74,7 +74,8 @@ def _shape(raw_events: list[dict], calendars: list[dict], today: date) -> dict:
                 "start": entry["start"],
                 "end": entry["end"],
                 "all_day": entry["all_day"],
-                "colors": [colors[i] for i in entry["calendar_ids"] if i in colors],
+                # One dot per colour: a person's two calendars share the person's colour
+                "colors": list(dict.fromkeys(colors[i] for i in entry["calendar_ids"] if i in colors)),
             }
             for entry, start, end in timed
             if start < finish and end > begin
