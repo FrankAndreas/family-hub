@@ -35,6 +35,15 @@ const de = {
         hello: 'Hallo {{name}}',
         none: 'Noch keine Apps. Eltern fügen sie in den Einstellungen hinzu.',
     },
+    wall: {
+        label: 'Wand',
+        today: 'Heute',
+        tomorrow: 'Morgen',
+        allDay: 'ganztags',
+        until: 'bis {{time}}',
+        more: '+ {{count}} weitere',
+        nothing: 'Nichts geplant',
+    },
     settings: {
         color: 'Meine Farbe',
         theme: 'Thema',
