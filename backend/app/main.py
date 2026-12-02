@@ -16,6 +16,7 @@ from . import (
     people_api,
     session_api,
     tiles_api,
+    wall_api,
 )
 from .seed import seed_admin
 
@@ -56,6 +57,7 @@ app.include_router(people_api.router, prefix="/api")
 app.include_router(session_api.router)
 app.include_router(apps_api.router)
 app.include_router(tiles_api.router, prefix="/api")
+app.include_router(wall_api.router)
 
 
 @app.get("/health")
