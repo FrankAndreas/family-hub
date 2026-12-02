@@ -4,7 +4,7 @@ settings are the parents'."""
 from fastapi import APIRouter, Depends, Request, status
 from sqlalchemy.orm import Session
 
-from . import auth, config, models, schemas
+from . import auth, config, models, schemas, wall_weather
 from .database import get_db
 from .errors import api_error
 
@@ -88,3 +88,14 @@ def wall_config(db: Session = Depends(get_db)):
             photos=settings.photo_dir is not None,
         ),
     )
+
+
+@router.get("/weather", dependencies=public)
+def wall_weather_now(db: Session = Depends(get_db)):
+    found = current_settings(db)
+    answer = None
+    if found.latitude is not None and found.longitude is not None:
+        answer = wall_weather.weather(found.latitude, found.longitude)
+    if answer is None:
+        raise api_error(status.HTTP_404_NOT_FOUND, "no_weather")
+    return answer
