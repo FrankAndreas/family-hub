@@ -132,3 +132,14 @@ def test_refused_through_tunnel(client, folder):
     photo_id = ids(client)[0]
     assert client.get("/api/wall/photos", headers=THROUGH_TUNNEL).status_code == 403
     assert client.get(f"/api/wall/photos/{photo_id}", headers=THROUGH_TUNNEL).status_code == 403
+
+
+def test_colour_profile_kept(client, folder):
+    """iPhone photos are Display P3: without their profile they look washed out (the profile is no private data)."""
+    from PIL import ImageCms
+
+    profile = ImageCms.ImageCmsProfile(ImageCms.createProfile("sRGB")).tobytes()
+    path = folder / "p3.jpg"
+    Image.new("RGB", (400, 300), "red").save(path, icc_profile=profile)
+    image = Image.open(io.BytesIO(client.get(f"/api/wall/photos/{ids(client)[0]}").content))
+    assert image.info.get("icc_profile") == profile

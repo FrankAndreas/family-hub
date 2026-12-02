@@ -1,7 +1,7 @@
 import { useTranslation } from 'react-i18next';
 import { Clock } from './Clock';
 import { useNow } from './useNow';
-import { weatherIcon } from './format';
+import { localDay, upcomingWeather, weatherIcon } from './format';
 import type { Weather } from './types';
 
 const degrees = (value: number) => `${Math.round(value)}°`;
@@ -21,7 +21,7 @@ export default function ClockScreen({ weather }: { weather: Weather | null }) {
                         <span aria-hidden="true">{weatherIcon(weather.current.code)}</span>
                         <span>{degrees(weather.current.temperature)}</span>
                     </p>
-                    {weather.days.slice(1, 4).map(day => (
+                    {upcomingWeather(weather.days, localDay(now)).map(day => (
                         <div key={day.date} className="flex flex-col items-center gap-1">
                             <span className="text-muted">{weekday(day.date)}</span>
                             <span aria-hidden="true">{weatherIcon(day.code)}</span>

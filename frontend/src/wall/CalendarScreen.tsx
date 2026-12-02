@@ -21,12 +21,12 @@ function Day({ day, label }: { day: WallDay; label: string }) {
                     const time = eventTime(event, day.date);
                     return (
                         <li key={`${event.title}-${event.start}-${i}`} className="flex items-center gap-4 text-4xl">
-                            <span aria-hidden="true" className="flex shrink-0 gap-1">
+                            <span aria-hidden="true" className="flex w-14 shrink-0 gap-1">
                                 {(event.colors.length ? event.colors : [DEFAULT_PERSON_COLOR]).map(color => (
                                     <span key={color} className="inline-block h-6 w-6 rounded-full" style={{ backgroundColor: color }} />
                                 ))}
                             </span>
-                            <span className="w-40 shrink-0 tabular-nums text-muted">
+                            <span className="w-52 shrink-0 whitespace-nowrap tabular-nums text-muted">
                                 {time.kind === 'allDay' ? t('wall.allDay') : time.kind === 'at' ? time.time : t('wall.until', { time: time.time })}
                             </span>
                             <span className="truncate">{event.title}</span>
@@ -39,12 +39,13 @@ function Day({ day, label }: { day: WallDay; label: string }) {
     );
 }
 
-export default function CalendarScreen({ days }: { days: WallDay[] }) {
+// Tomorrow is missing only after midnight, while yesterday's answer is all there is: left out rather than shown empty
+export default function CalendarScreen({ today, tomorrow }: { today: WallDay; tomorrow: WallDay | null }) {
     const { t } = useTranslation();
     return (
         <div className="relative flex h-full gap-10 p-10 pt-14">
-            <Day day={days[0]} label={t('wall.today')} />
-            <Day day={days[1]} label={t('wall.tomorrow')} />
+            <Day day={today} label={t('wall.today')} />
+            {tomorrow ? <Day day={tomorrow} label={t('wall.tomorrow')} /> : <div className="flex-1" />}
             <CornerClock />
         </div>
     );

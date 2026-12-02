@@ -1,18 +1,32 @@
-import type { WallEvent } from './types';
+import type { WallDay, WallEvent, Weather } from './types';
 
 const two = (n: number) => String(n).padStart(2, '0');
 export const hhmm = (moment: Date) => `${two(moment.getHours())}:${two(moment.getMinutes())}`;
-const isoDay = (moment: Date) => `${moment.getFullYear()}-${two(moment.getMonth() + 1)}-${two(moment.getDate())}`;
+export const localDay = (moment: Date) => `${moment.getFullYear()}-${two(moment.getMonth() + 1)}-${two(moment.getDate())}`;
 
 export type EventTime = { kind: 'allDay' } | { kind: 'at'; time: string } | { kind: 'until'; time: string };
 
-// What stands before an event's title on a day: all day, its start, or (begun the day before) until when
+// What stands before an event's title on a day: its start, until when (begun on an earlier day), or all day (an
+// all-day entry, or a middle day of one that runs over several days)
 export function eventTime(event: WallEvent, day: string): EventTime {
     if (event.all_day) return { kind: 'allDay' };
     const start = new Date(event.start);
-    if (isoDay(start) === day) return { kind: 'at', time: hhmm(start) };
-    return { kind: 'until', time: hhmm(new Date(event.end)) };
+    if (localDay(start) === day) return { kind: 'at', time: hhmm(start) };
+    const end = new Date(event.end);
+    if (localDay(end) === day) return { kind: 'until', time: hhmm(end) };
+    return { kind: 'allDay' };
 }
+
+// Today and tomorrow out of the answer by their dates, not their places: after midnight, until the next answer comes
+// (or while the hub can't be reached), yesterday's answer still holds today; an older one holds nothing
+export function pickDays(days: WallDay[], today: string): { today: WallDay | null; tomorrow: WallDay | null } {
+    const index = days.findIndex(day => day.date === today);
+    if (index < 0) return { today: null, tomorrow: null };
+    return { today: days[index], tomorrow: days[index + 1] ?? null };
+}
+
+// The forecast's next three days after today (the answer may be from yesterday)
+export const upcomingWeather = (days: Weather['days'], today: string) => days.filter(day => day.date > today).slice(0, 3);
 
 // WMO weather codes (Open-Meteo) as one emoji: no icon font, no extra requests
 export function weatherIcon(code: number): string {
