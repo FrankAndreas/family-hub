@@ -126,6 +126,7 @@ const en: typeof de = {
         intro: 'The screen on the wall, without a login and at home only: {{address}}',
         location: 'Place for the weather',
         locationHint: 'Empty: no weather. Rounded to ~1 km; only that goes to Open-Meteo.',
+        badLocation: 'Latitude and longitude as numbers, e.g. 47.38 and 8.54 (or both empty: no weather).',
         latitude: 'Latitude',
         longitude: 'Longitude',
         times: 'How long each shows',

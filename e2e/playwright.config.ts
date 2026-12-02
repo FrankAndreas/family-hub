@@ -44,8 +44,9 @@ export default defineConfig({
                 MAIL_FROM: 'hub@example.org',
                 HUB_PUBLIC_URL: FRONTEND,
                 MAIL_OUTBOX: OUTBOX,
-                // The wall's photos (serve.py puts two there); no planner, so no calendar screen
+                // The wall's photos (serve.py puts two there) and a fake planner (serve.py runs it)
                 PHOTO_DIR: `${data}/photos`,
+                PLANNER_URL: 'http://127.0.0.1:8111',
             },
             reuseExistingServer: false,
             timeout: 60_000,

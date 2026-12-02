@@ -89,11 +89,10 @@ export default function Wall() {
     // The next photo comes from the browser's cache when its turn comes
     const photoAt = (index: number) => (photoIds.length ? photoIds[(cursor + index) % photoIds.length] : null);
     const nextSlot = cycle.length ? cycle[(pos + 1) % cycle.length] : null;
+    const nextPhoto = nextSlot?.screen.kind === 'photo' ? photoAt(nextSlot.screen.index) : null;
     useEffect(() => {
-        if (nextSlot?.screen.kind !== 'photo') return;
-        const id = photoAt(nextSlot.screen.index);
-        if (id) new Image().src = `/api/wall/photos/${id}`;
-    });
+        if (nextPhoto) new Image().src = `/api/wall/photos/${nextPhoto}`;
+    }, [nextPhoto]);
 
     const tap = () => {
         if (!cfg) return;

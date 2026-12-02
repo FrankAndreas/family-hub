@@ -154,7 +154,8 @@ people are gone.
   and `signing-key.pem` when it is new. It keeps the newest 5 copies and every copy younger than 7 days.
 - **On another disk**: `db-backups/` is on the same disk as the hub. Back up the whole folder
   `/volume1/docker/family-hub` (with `data/`, `db-backups/`, `.env` and `compose.yaml`) with **Hyper Backup** to a
-  USB disk or another NAS, daily.
+  USB disk or another NAS, daily. Leave out `data/photo-cache/` (in the task's file filter): the wall's scaled photos,
+  up to ~500 MB, that the hub makes again from the photo folder when they're missing.
 - Keep every backup private: the PIN hashes in it fall to a brute force (4 digits), and the key signs logins for every
   app.
 - **Someone deleted** (Einstellungen → Personen, once inactive) is gone from the hub at once, but not from the backups:
