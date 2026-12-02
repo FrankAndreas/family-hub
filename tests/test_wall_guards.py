@@ -2,7 +2,7 @@
 
 from helpers import THROUGH_TUNNEL
 
-WALL = "/api/wall/ping"
+WALL = "/api/wall/config"
 
 
 def test_wall_refused_through_tunnel(client):
@@ -10,7 +10,7 @@ def test_wall_refused_through_tunnel(client):
 
 
 def test_wall_open_without_login(client):
-    assert client.get(WALL).json() == {"ok": True}
+    assert client.get(WALL).status_code == 200
 
 
 def test_wall_hosts_refuse_other_names(client, configure):

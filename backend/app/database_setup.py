@@ -7,7 +7,7 @@ from alembic.config import Config
 from sqlalchemy import create_engine, event
 from sqlalchemy.engine import Engine
 
-HEAD = "0009"
+HEAD = "0010"
 
 
 def _transactional(engine: Engine) -> Engine:

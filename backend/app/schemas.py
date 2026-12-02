@@ -1,7 +1,16 @@
 from datetime import datetime
-from typing import Annotated
+from typing import Annotated, Literal
 
-from pydantic import AfterValidator, AliasChoices, BaseModel, ConfigDict, Field, field_serializer, field_validator
+from pydantic import (
+    AfterValidator,
+    AliasChoices,
+    BaseModel,
+    ConfigDict,
+    Field,
+    field_serializer,
+    field_validator,
+    model_validator,
+)
 
 from . import models
 from .config import Language, Theme
@@ -220,3 +229,53 @@ class TileOut(BaseModel):
     @classmethod
     def person_ids(cls, value):
         return sorted(p if isinstance(p, int) else p.id for p in value)
+
+
+# The wall (spec 2026-12-02 wall view)
+CLOCK_TIME = r"^([01]\d|2[0-3]):[0-5]\d$"
+Seconds = Annotated[int, Field(ge=5, le=600)]
+
+
+class WallTimings(BaseModel):
+    calendar_seconds: Seconds
+    clock_seconds: Seconds
+    photo_seconds: Seconds
+    photos_per_round: int = Field(ge=1, le=20)
+    hold_minutes: int = Field(ge=1, le=60)
+    # Both None: no night mode
+    night_from: str | None = Field(pattern=CLOCK_TIME)
+    night_to: str | None = Field(pattern=CLOCK_TIME)
+    night_style: Literal["dim", "black"]
+
+
+class WallSettingsIn(WallTimings):
+    model_config = ConfigDict(extra="ignore")
+
+    # Both None: no weather
+    latitude: float | None = Field(ge=-90, le=90)
+    longitude: float | None = Field(ge=-180, le=180)
+    theme: Theme
+
+    @model_validator(mode="after")
+    def _pairs(self) -> "WallSettingsIn":
+        if (self.latitude is None) != (self.longitude is None):
+            raise ValueError("latitude and longitude go together")
+        if (self.night_from is None) != (self.night_to is None):
+            raise ValueError("night_from and night_to go together")
+        return self
+
+
+class WallSettingsOut(WallSettingsIn):
+    pass
+
+
+class WallScreens(BaseModel):
+    calendar: bool
+    weather: bool
+    photos: bool
+
+
+class WallConfigOut(WallTimings):
+    theme: Theme
+    language: Language
+    screens: WallScreens
