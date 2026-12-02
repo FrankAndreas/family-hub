@@ -176,3 +176,26 @@ class EmailConfirm(Base):
     created_at: Mapped[datetime] = mapped_column(default=utcnow)
     expires_at: Mapped[datetime]
     used_at: Mapped[datetime | None]
+
+
+class WallSettings(Base):
+    """The wall's settings (spec 2026-12-02): one row, id 1, once a parent saved (defaults: wall_api.DEFAULTS)."""
+
+    __tablename__ = "wall_settings"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    # Rounded to 2 decimals (~1 km) when saved; only these leave the NAS (to Open-Meteo). None: no weather
+    latitude: Mapped[float | None] = mapped_column()
+    longitude: Mapped[float | None] = mapped_column()
+    calendar_seconds: Mapped[int] = mapped_column()
+    clock_seconds: Mapped[int] = mapped_column()
+    photo_seconds: Mapped[int] = mapped_column()
+    photos_per_round: Mapped[int] = mapped_column()
+    hold_minutes: Mapped[int] = mapped_column()
+    # "HH:MM"; both None: no night mode
+    night_from: Mapped[str | None] = mapped_column(String(5))
+    night_to: Mapped[str | None] = mapped_column(String(5))
+    # "dim" (a dim clock on black) or "black"
+    night_style: Mapped[str] = mapped_column(String(5))
+    # None: the default theme
+    theme: Mapped[str | None] = mapped_column(String(20))
