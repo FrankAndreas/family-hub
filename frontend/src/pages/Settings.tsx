@@ -8,6 +8,7 @@ import PeopleSettings from '../components/PeopleSettings';
 import PinInput from '../components/PinInput';
 import { usePageTitle } from '../pageTitle';
 import TilesSettings from '../components/TilesSettings';
+import WallSettings from '../components/WallSettings';
 import { DEFAULT_PERSON_COLOR } from '../person';
 import type { Person } from '../types';
 import { BUTTON, BUTTON_DANGER, CARD, ERROR, INPUT } from '../ui';
@@ -20,6 +21,7 @@ function Manage() {
     return (<>
         <PeopleSettings people={people} loadError={error} reload={reload} />
         <TilesSettings people={people} />
+        <WallSettings />
     </>);
 }
 
