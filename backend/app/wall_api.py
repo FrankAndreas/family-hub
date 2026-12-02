@@ -2,9 +2,10 @@
 settings are the parents'."""
 
 from fastapi import APIRouter, Depends, Request, status
+from fastapi.responses import FileResponse
 from sqlalchemy.orm import Session
 
-from . import auth, config, models, schemas, wall_events, wall_weather
+from . import auth, config, models, schemas, wall_events, wall_photos, wall_weather
 from .database import get_db
 from .errors import api_error
 
@@ -107,3 +108,19 @@ def wall_events_now():
     if answer is None:
         raise api_error(status.HTTP_404_NOT_FOUND, "no_events")
     return answer
+
+
+@router.get("/photos", dependencies=public)
+def wall_photo_list():
+    ids = wall_photos.photo_ids()
+    if ids is None:
+        raise api_error(status.HTTP_404_NOT_FOUND, "no_photos")
+    return {"ids": ids}
+
+
+@router.get("/photos/{photo}", dependencies=public)
+def wall_photo(photo: str):
+    path = wall_photos.scaled(photo)
+    if path is None:
+        raise api_error(status.HTTP_404_NOT_FOUND, "photo_not_found")
+    return FileResponse(path, media_type="image/jpeg", headers={"Cache-Control": "public, max-age=86400"})
