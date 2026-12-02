@@ -139,3 +139,10 @@ def test_one_dot_per_colour(client, planner, monkeypatch):
         ),
     )
     assert days(client)[0]["events"][0]["colors"] == ["#ff0000", "#00ff00"]
+
+
+def test_cache_keeps_only_today(client, planner, monkeypatch):
+    client.get("/api/wall/events")
+    monkeypatch.setattr(wall_events, "_today", lambda: TODAY + timedelta(days=1))
+    client.get("/api/wall/events")
+    assert [key[1] for key in wall_events._cache] == [TODAY + timedelta(days=1)]

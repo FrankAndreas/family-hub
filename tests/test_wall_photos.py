@@ -143,3 +143,42 @@ def test_colour_profile_kept(client, folder):
     Image.new("RGB", (400, 300), "red").save(path, icc_profile=profile)
     image = Image.open(io.BytesIO(client.get(f"/api/wall/photos/{ids(client)[0]}").content))
     assert image.info.get("icc_profile") == profile
+
+
+def test_large_jpeg_decoded_reduced(client, folder, monkeypatch):
+    """A camera JPEG is decoded at a reduced size (draft), not at full size, on the NAS's small CPU."""
+    from PIL import JpegImagePlugin
+
+    asked = []
+    real_draft = JpegImagePlugin.JpegImageFile.draft
+
+    def draft(self, mode, size):
+        asked.append((mode, size))
+        return real_draft(self, mode, size)
+
+    monkeypatch.setattr(JpegImagePlugin.JpegImageFile, "draft", draft)
+    photo(folder / "camera.jpg", size=(4000, 3000))
+    image = Image.open(io.BytesIO(client.get(f"/api/wall/photos/{ids(client)[0]}").content))
+    assert asked == [("RGB", (1920, 1440))]
+    assert image.size == (1920, 1440)
+
+
+def test_broken_photo_not_decoded_again(client, folder, monkeypatch):
+    photo(folder / "broken.jpg", data=b"not a photo")
+    photo_id = ids(client)[0]
+    assert client.get(f"/api/wall/photos/{photo_id}").status_code == 404
+    opened = []
+    real_open = Image.open
+    monkeypatch.setattr(wall_photos.Image, "open", lambda *a, **k: opened.append(a) or real_open(*a, **k))
+    assert client.get(f"/api/wall/photos/{photo_id}").status_code == 404
+    assert opened == []
+
+
+def test_fixed_photo_shown_again(client, folder):
+    """A broken file that is replaced (new size and time) is tried again."""
+    broken = photo(folder / "later.jpg", data=b"not a photo")
+    photo_id = ids(client)[0]
+    assert client.get(f"/api/wall/photos/{photo_id}").status_code == 404
+    photo(broken)
+    os.utime(broken, (2_000_000_000, 2_000_000_000))
+    assert client.get(f"/api/wall/photos/{photo_id}").status_code == 200

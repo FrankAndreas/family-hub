@@ -35,6 +35,7 @@ SKIPPED_FOLDERS = {"@eaDir", "#recycle", "#snapshot"}
 _lock = threading.Lock()
 # What the last scan found: id -> path relative to the folder, the folder and when
 _scan: dict = {"root": None, "at": None, "photos": {}}
+# Photos that couldn't be read, by their cache key (a replaced file has a new one and is tried again)
 _failed: set[str] = set()
 
 
@@ -116,6 +117,8 @@ def _make(source: Path, target: Path) -> None:
     with Image.open(source) as original:
         # The colour profile stays (iPhone photos are Display P3); it is no private data
         profile = original.info.get("icc_profile")
+        # A camera JPEG is decoded at a fraction of its size right away (the NAS's CPU is small); others ignore it
+        original.draft("RGB", SIZE)
         turned = ImageOps.exif_transpose(original)
         turned.thumbnail(SIZE)
         scaled = turned.convert("RGB")
@@ -142,12 +145,14 @@ def scaled(photo: str) -> Path | None:
     if target.exists():
         os.utime(target)
         return target
+    if key in _failed:
+        return None
     cache.mkdir(parents=True, exist_ok=True)
     try:
         _make(source, target)
     except Exception as error:  # not a photo after all, damaged, or gone
-        if photo not in _failed:
-            _failed.add(photo)
+        if key not in _failed:
+            _failed.add(key)
             logger.warning("Photo %s can't be shown (%s)", relative, type(error).__name__)
         return None
     prune(cache)

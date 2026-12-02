@@ -103,5 +103,7 @@ def events() -> dict | None:
         logger.warning("Events from the planner failed (%s)", type(error).__name__)
         return cached[1] if cached else None
     with _lock:
+        # Only today's answer is worth keeping
+        _cache.clear()
         _cache[key] = (now, found)
     return found
