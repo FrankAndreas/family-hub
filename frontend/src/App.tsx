@@ -1,3 +1,4 @@
+import { lazy, Suspense } from 'react';
 import { useTranslation } from 'react-i18next';
 import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom';
 import { AuthProvider, useAuth } from './AuthContext';
@@ -8,6 +9,9 @@ import ResetPin from './pages/ResetPin';
 import ConfirmEmail from './pages/ConfirmEmail';
 import Settings from './pages/Settings';
 import Start from './pages/Start';
+
+// The wall: its own small chunk, loaded by the screen on the wall only
+const Wall = lazy(() => import('./pages/Wall'));
 
 function Pages() {
     const { t } = useTranslation();
@@ -30,15 +34,21 @@ function Pages() {
 export default function App() {
     return (
         <BrowserRouter>
-            <AuthProvider>
-                <Routes>
-                    {/* Logged in or not: the apps' "Log out", and the link from the "Forgot PIN" mail */}
-                    <Route path="/logout" element={<Logout />} />
-                    <Route path="/reset-pin" element={<ResetPin />} />
-                    <Route path="/confirm-email" element={<ConfirmEmail />} />
-                    <Route path="*" element={<Pages />} />
-                </Routes>
-            </AuthProvider>
+            <Routes>
+                {/* The wall: no login, so outside the login and its checks (spec 2026-12-02 wall view) */}
+                <Route path="/wall" element={<Suspense fallback={null}><Wall /></Suspense>} />
+                <Route path="*" element={
+                    <AuthProvider>
+                        <Routes>
+                            {/* Logged in or not: the apps' "Log out", and the link from the "Forgot PIN" mail */}
+                            <Route path="/logout" element={<Logout />} />
+                            <Route path="/reset-pin" element={<ResetPin />} />
+                            <Route path="/confirm-email" element={<ConfirmEmail />} />
+                            <Route path="*" element={<Pages />} />
+                        </Routes>
+                    </AuthProvider>
+                } />
+            </Routes>
         </BrowserRouter>
     );
 }

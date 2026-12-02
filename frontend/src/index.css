@@ -7,3 +7,17 @@
 h1[tabindex="-1"]:focus {
   outline: none;
 }
+
+/* The wall (spec 2026-12-02 wall view), the same in every theme: photos letterboxed on black, the night black (on an
+   LCD only true black looks off), and the corner clock readable on photos of any colour */
+.wall-black {
+  background-color: #000;
+}
+.wall-night-clock {
+  color: #fff;
+  opacity: 0.3;
+}
+.wall-badge {
+  background-color: rgb(0 0 0 / 0.45);
+  color: #fff;
+}

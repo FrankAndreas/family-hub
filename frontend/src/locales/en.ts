@@ -37,6 +37,15 @@ const en: typeof de = {
         hello: 'Hello {{name}}',
         none: 'No apps yet. Parents add them in the settings.',
     },
+    wall: {
+        label: 'Wall',
+        today: 'Today',
+        tomorrow: 'Tomorrow',
+        allDay: 'all day',
+        until: 'until {{time}}',
+        more: '+ {{count}} more',
+        nothing: 'Nothing planned',
+    },
     settings: {
         color: 'My colour',
         theme: 'Theme',
