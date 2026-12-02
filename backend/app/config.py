@@ -46,6 +46,11 @@ class Settings(BaseModel):
     hub_public_url: str = ""
     # Browser tests only: mails go to this file instead of Resend
     mail_outbox: str = ""
+    # The wall (spec 2026-12-02): the planner as the backend reaches it (empty: no calendar screen), the photo folder
+    # inside the container (None: no photos), and the names /api/wall/* answers under (empty: any)
+    planner_url: str = ""
+    photo_dir: Path | None = None
+    wall_hosts: tuple[str, ...] = ()
 
     @field_validator("hub_public_url")
     @classmethod
@@ -68,6 +73,9 @@ class Settings(BaseModel):
             "cookie_domain": env("COOKIE_DOMAIN") or None,
             "cookie_secure": env("COOKIE_INSECURE") != "1",
             "cf_audience": tuple(a.strip() for a in env("CF_AUDIENCE").split(",") if a.strip()),
+            "planner_url": env("PLANNER_URL").rstrip("/"),
+            "photo_dir": env("PHOTO_DIR") or None,
+            "wall_hosts": tuple(h.strip().lower() for h in env("WALL_HOSTS").split(",") if h.strip()),
         }
         for name in (
             "database_url",
@@ -101,6 +109,8 @@ def log_summary(found: Settings) -> None:
     mail = (found.resend_api_key, found.mail_from, found.hub_public_url)
     if any(mail) and not all(mail):
         logger.warning("Mails need RESEND_API_KEY, MAIL_FROM and HUB_PUBLIC_URL; one is missing, so mails are off")
+    if (found.planner_url or found.photo_dir) and not found.wall_hosts:
+        logger.warning("The wall shows events or photos without a login: set WALL_HOSTS to the hub's name at home")
     logger.info(
         "Login from outside: %s. Mails: %s.",
         "on" if found.cf_team_domain and found.cf_audience else "off",
