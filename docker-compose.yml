@@ -16,6 +16,8 @@ services:
     user: "${PUID:-999}:${PGID:-999}"
     volumes:
       - ./data:/app/data          # SQLite database and the signing key
+      # The wall's photo frame: a NAS folder, read-only (and PHOTO_DIR=/photos in .env). See README_DOCKER.md, "The wall"
+      # - /volume1/photo/Familie/Rahmen:/photos:ro
     environment:
       - DATABASE_URL=sqlite:///./data/hub.db
       - DATA_DIR=./data
@@ -36,6 +38,11 @@ services:
       - RESEND_API_KEY=${RESEND_API_KEY:-}
       - MAIL_FROM=${MAIL_FROM:-}
       - HUB_PUBLIC_URL=${HUB_PUBLIC_URL:-}
+      # The wall (README_DOCKER.md, "The wall"): the planner as the backend reaches it, the photo folder in the
+      # container, and the names the wall answers under (e.g. home.local.<domain>)
+      - PLANNER_URL=${PLANNER_URL:-}
+      - PHOTO_DIR=${PHOTO_DIR:-}
+      - WALL_HOSTS=${WALL_HOSTS:-}
     restart: unless-stopped
     healthcheck:
       test: [ "CMD-SHELL", "python3 -c 'import urllib.request; urllib.request.urlopen(\"http://localhost:8000/health\")' || exit 1" ]
