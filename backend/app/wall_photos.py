@@ -55,7 +55,15 @@ def photo_id(relative: str) -> str:
 
 def _walk(root: Path) -> dict[str, str]:
     found = {}
-    for folder, folders, files in os.walk(root):
+
+    # os.walk skips a folder it can't open without a word: the root makes the whole scan fail, a subfolder is logged
+    def unreadable(error: OSError) -> None:
+        if Path(error.filename) == root:
+            raise error
+        relative = Path(error.filename).relative_to(root).as_posix()
+        logger.warning("The photo folder %s can't be read (%s)", relative, type(error).__name__)
+
+    for folder, folders, files in os.walk(root, onerror=unreadable):
         folders[:] = [f for f in folders if not f.startswith(".") and f not in SKIPPED_FOLDERS]
         for name in files:
             if not name.startswith(".") and Path(name).suffix.lower() in SUFFIXES:
