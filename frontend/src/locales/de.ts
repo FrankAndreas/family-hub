@@ -40,6 +40,7 @@ const de = {
         today: 'Heute',
         tomorrow: 'Morgen',
         allDay: 'ganztags',
+        continues: 'geht weiter',
         until: 'bis {{time}}',
         more: '+ {{count}} weitere',
         nothing: 'Nichts geplant',

@@ -42,6 +42,7 @@ const en: typeof de = {
         today: 'Today',
         tomorrow: 'Tomorrow',
         allDay: 'all day',
+        continues: 'continues',
         until: 'until {{time}}',
         more: '+ {{count}} more',
         nothing: 'Nothing planned',

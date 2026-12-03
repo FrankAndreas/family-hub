@@ -74,8 +74,15 @@ test('a long title is cut on one line, and a full day ends with "+ n more"', asy
     await expect(title).toBeVisible();
     const box = await title.evaluate(el => ({ cut: el.scrollWidth > el.clientWidth, lines: Math.round(el.getBoundingClientRect().height / parseFloat(getComputedStyle(el).lineHeight)) }));
     expect(box).toEqual({ cut: true, lines: 1 });
-    await expect(wall.getByText('+ 3 more')).toBeVisible();
-    await expect(wall.getByText(/^Termin \d$/)).toHaveCount(6);
+    // The end below the start, smaller
+    const start = wall.getByText('18:00', { exact: true });
+    const end = wall.getByText('–19:00', { exact: true });
+    await expect(end).toBeVisible();
+    const [startBox, endBox] = [await start.boundingBox(), await end.boundingBox()];
+    expect(endBox!.y).toBeGreaterThan(startBox!.y + startBox!.height - 1);
+    expect(endBox!.height).toBeLessThan(startBox!.height);
+    await expect(wall.getByText('+ 4 more')).toBeVisible();
+    await expect(wall.getByText(/^Termin \d$/)).toHaveCount(5);
 });
 
 test('the settings refuse a location that is no number', async ({ page }) => {
@@ -92,7 +99,7 @@ test('the settings refuse a location that is no number', async ({ page }) => {
 test('no accessibility violations on the wall', async ({ page }) => {
     await wallSettings(page, { calendar_seconds: 60 });
     await page.goto('/wall');
-    await expect(page.getByRole('main', { name: 'Wall' }).getByText('+ 3 more')).toBeVisible();
+    await expect(page.getByRole('main', { name: 'Wall' }).getByText('+ 4 more')).toBeVisible();
     const { violations } = await new AxeBuilder({ page })
         .withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa', 'best-practice'])
         .analyze();
