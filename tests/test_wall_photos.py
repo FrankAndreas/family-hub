@@ -182,3 +182,29 @@ def test_fixed_photo_shown_again(client, folder):
     photo(broken)
     os.utime(broken, (2_000_000_000, 2_000_000_000))
     assert client.get(f"/api/wall/photos/{photo_id}").status_code == 200
+
+
+needs_permissions = pytest.mark.skipif(os.geteuid() == 0, reason="root reads every folder")
+
+
+@needs_permissions
+def test_unreadable_folder_logged(client, folder, caplog):
+    photo(folder / "a.jpg")
+    folder.chmod(0)
+    try:
+        assert ids(client) == []
+    finally:
+        folder.chmod(0o755)
+    assert "The photo folder can't be read (PermissionError)" in caplog.text
+
+
+@needs_permissions
+def test_unreadable_subfolder_logged_others_shown(client, folder, caplog):
+    photo(folder / "a.jpg")
+    photo(folder / "private" / "b.jpg")
+    (folder / "private").chmod(0)
+    try:
+        assert len(ids(client)) == 1
+    finally:
+        (folder / "private").chmod(0o755)
+    assert "The photo folder private can't be read (PermissionError)" in caplog.text
