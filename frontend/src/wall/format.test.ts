@@ -13,7 +13,15 @@ describe('eventTime', () => {
     });
     it('the start on its own day', () => {
         expect(eventTime(timed(new Date(2026, 11, 2, 7, 5), new Date(2026, 11, 2, 8)), '2026-12-02'))
-            .toEqual({ kind: 'at', time: '07:05' });
+            .toEqual({ kind: 'at', time: '07:05', end: '08:00' });
+    });
+    it('no end when the event has no duration', () => {
+        const at = new Date(2026, 11, 2, 7, 5);
+        expect(eventTime(timed(at, at), '2026-12-02')).toEqual({ kind: 'at', time: '07:05' });
+    });
+    it('continues when it ends on a later day', () => {
+        expect(eventTime(timed(new Date(2026, 11, 2, 23), new Date(2026, 11, 3, 1, 30)), '2026-12-02'))
+            .toEqual({ kind: 'at', time: '23:00', continues: true });
     });
     it('all day on a middle day of a multi-day timed event', () => {
         expect(eventTime(timed(new Date(2026, 11, 4, 10), new Date(2026, 11, 6, 18)), '2026-12-05'))

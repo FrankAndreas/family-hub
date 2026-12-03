@@ -4,15 +4,22 @@ const two = (n: number) => String(n).padStart(2, '0');
 export const hhmm = (moment: Date) => `${two(moment.getHours())}:${two(moment.getMinutes())}`;
 export const localDay = (moment: Date) => `${moment.getFullYear()}-${two(moment.getMonth() + 1)}-${two(moment.getDate())}`;
 
-export type EventTime = { kind: 'allDay' } | { kind: 'at'; time: string } | { kind: 'until'; time: string };
+export type EventTime =
+    | { kind: 'allDay' }
+    | { kind: 'at'; time: string; end?: string; continues?: true }
+    | { kind: 'until'; time: string };
 
-// What stands before an event's title on a day: its start, until when (begun on an earlier day), or all day (an
-// all-day entry, or a middle day of one that runs over several days)
+// What stands before an event's title on a day: its start (with its end that day, or that it goes on to a later day),
+// until when (begun on an earlier day), or all day (an all-day entry, or a middle day of one that runs over several
+// days)
 export function eventTime(event: WallEvent, day: string): EventTime {
     if (event.all_day) return { kind: 'allDay' };
     const start = new Date(event.start);
-    if (localDay(start) === day) return { kind: 'at', time: hhmm(start) };
     const end = new Date(event.end);
+    if (localDay(start) === day) {
+        if (localDay(end) !== day) return { kind: 'at', time: hhmm(start), continues: true };
+        return end > start ? { kind: 'at', time: hhmm(start), end: hhmm(end) } : { kind: 'at', time: hhmm(start) };
+    }
     if (localDay(end) === day) return { kind: 'until', time: hhmm(end) };
     return { kind: 'allDay' };
 }

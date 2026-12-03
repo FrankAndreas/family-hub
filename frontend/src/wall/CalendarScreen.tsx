@@ -5,7 +5,8 @@ import { eventTime } from './format';
 import { fitDay } from './rotation';
 import type { WallDay } from './types';
 
-const MAX_ROWS = 7;
+// Six rows: a start's end, below it, makes a row taller (wall end times, 2026-12-03)
+const MAX_ROWS = 6;
 
 function Day({ day, label }: { day: WallDay; label: string }) {
     const { t, i18n } = useTranslation();
@@ -20,14 +21,21 @@ function Day({ day, label }: { day: WallDay; label: string }) {
                 {shown.map((event, i) => {
                     const time = eventTime(event, day.date);
                     return (
-                        <li key={`${event.title}-${event.start}-${i}`} className="flex items-center gap-4 text-4xl">
-                            <span aria-hidden="true" className="flex w-14 shrink-0 gap-1">
+                        <li key={`${event.title}-${event.start}-${i}`} className="flex items-start gap-4 text-4xl">
+                            <span aria-hidden="true" className="flex h-10 w-14 shrink-0 items-center gap-1">
                                 {(event.colors.length ? event.colors : [DEFAULT_PERSON_COLOR]).map(color => (
                                     <span key={color} className="inline-block h-6 w-6 rounded-full" style={{ backgroundColor: color }} />
                                 ))}
                             </span>
                             <span className="w-52 shrink-0 whitespace-nowrap tabular-nums text-muted">
-                                {time.kind === 'allDay' ? t('wall.allDay') : time.kind === 'at' ? time.time : t('wall.until', { time: time.time })}
+                                <span className="block">
+                                    {time.kind === 'allDay' ? t('wall.allDay') : time.kind === 'at' ? time.time : t('wall.until', { time: time.time })}
+                                </span>
+                                {time.kind === 'at' && (time.end || time.continues) && (
+                                    <span className="block text-2xl">
+                                        {time.end ? `–${time.end}` : <span role="img" aria-label={t('wall.continues')}>→</span>}
+                                    </span>
+                                )}
                             </span>
                             <span className="truncate">{event.title}</span>
                         </li>
