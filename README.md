@@ -69,6 +69,15 @@ who left the list instead of deleting their data, whether they were made inactiv
 person's `id` never comes back). Logging out everywhere, a new PIN and deactivating a
 person all end a login. The app keeps its own data per person under the hub's `person.id`.
 
+**Apps that take their user from a header.** An app that can't ask the hub itself (Open WebUI) sits behind a gate that
+calls `GET <hub>/api/apps/<key>/forward-auth` on every request (Caddy `forward_auth`, which passes on the original
+headers and `X-Forwarded-Method`/`-Uri`). The answer is `200` with `X-Hub-User` (`person-<id>@<cookie domain>`, stable)
+and `X-Hub-Name`; `401` not logged in, `403` no access, `404` unknown key. The gate hands any other answer to the
+browser as is. Logins are read as for `/api/session`, except that **the `Authorization` header is ignored**: it is the
+app's own. A page load (GET, `Accept: text/html`, no `Upgrade`) at home with no login, or one in its last week, gets a
+`302` to `<hub>/?next=<the app's page>` instead (`HUB_PUBLIC_URL` must be set); the second kind sets `hub_renew_tried`
+for a day so the detour happens once. From outside there is never a redirect, Cloudflare Access does the login there.
+
 The hub's tokens are EdDSA JWTs (`iss` `family-hub`, `sub` the person's id). The hub renews a login in use by
 setting the cookie again with a later `exp` (same `jti`), so an app reads the cookie on every request rather than
 keeping a copy. A login in use doesn't run out, also for someone who only ever opens an app: in a hub login's last week
