@@ -1,6 +1,9 @@
 """The gate in front of an app that has no hub login of its own (Caddy forward_auth): who is asking, and may they."""
 
-from helpers import THROUGH_TUNNEL, bearer, chat_tile, make_person, outside, token
+from datetime import timedelta
+from urllib.parse import quote
+
+from helpers import THROUGH_TUNNEL, bearer, chat_tile, make_person, outside, set_cookie, token
 
 from app import auth, forward_auth, models
 
@@ -140,3 +143,79 @@ def test_texts_follow_the_default_language(client, db, configure):
     assert client.get(URL).text == "Nicht angemeldet."
     configure(DEFAULT_LANGUAGE="en")
     assert client.get(URL).text == "Not logged in."
+
+
+def test_names_drop_control_characters():
+    assert forward_auth.header_name("Li\r\nX-Evil: 1") == "LiX-Evil: 1"
+    assert forward_auth.header_name("\x7f\x00") is None
+
+
+PAGE = {"Accept": "text/html,application/xhtml+xml", "X-Forwarded-Method": "GET", "X-Forwarded-Uri": "/c/abc?x=1"}
+HUB = "https://home.local.example.ch"
+CHAT = "https://chat.local.example.ch"
+
+
+def test_a_page_load_without_login_goes_to_the_hub(client, db, configure):
+    configure(HUB_PUBLIC_URL=HUB)
+    chat_tile(db)
+    r = client.get(URL, headers=PAGE, follow_redirects=False)
+    assert r.status_code == 302
+    assert r.headers["location"] == f"{HUB}/?next=" + quote(f"{CHAT}/c/abc?x=1", safe="")
+
+
+def test_no_redirect_for_fetches_posts_or_without_hub_url(client, db, configure):
+    configure(HUB_PUBLIC_URL=HUB)
+    chat_tile(db)
+    for headers in (
+        {**PAGE, "Accept": "application/json"},
+        {**PAGE, "X-Forwarded-Method": "POST"},
+        {**PAGE, "Upgrade": "websocket"},
+    ):
+        assert client.get(URL, headers=headers, follow_redirects=False).status_code == 401
+    configure(HUB_PUBLIC_URL="")
+    assert client.get(URL, headers=PAGE, follow_redirects=False).status_code == 401
+
+
+def test_no_redirect_from_outside(client, db, configure, access):
+    configure(HUB_PUBLIC_URL=HUB)
+    chat_tile(db)
+    assert client.get(URL, headers={**PAGE, **THROUGH_TUNNEL}, follow_redirects=False).status_code == 401
+
+
+def test_next_stays_on_the_chat(client, db, configure):
+    configure(HUB_PUBLIC_URL=HUB)
+    chat_tile(db)
+    for uri in ("https://evil.example/x", "//evil.example/x", None):
+        headers = {k: v for k, v in PAGE.items() if k != "X-Forwarded-Uri"}
+        if uri is not None:
+            headers["X-Forwarded-Uri"] = uri
+        r = client.get(URL, headers=headers, follow_redirects=False)
+        assert r.headers["location"] == f"{HUB}/?next=" + quote(f"{CHAT}/", safe="")
+
+
+def test_a_login_in_its_last_week_goes_through_the_hub_once(client, db, configure, monkeypatch):
+    configure(HUB_PUBLIC_URL=HUB)
+    lena = make_person(db, "Lena")
+    tile = chat_tile(db, lena)
+    log_in(client, lena)
+    # A fresh login: straight through, nothing set
+    r = client.get(URL, headers=PAGE, follow_redirects=False)
+    assert r.status_code == 200
+    assert "set-cookie" not in r.headers
+    monkeypatch.setattr(auth, "TOKEN_LIFETIME", timedelta(days=7) - timedelta(minutes=1))
+    log_in(client, lena)
+    # A fetch isn't sent away
+    assert client.get(URL, headers={**PAGE, "Accept": "application/json"}, follow_redirects=False).status_code == 200
+    db.get(models.TileAccess, (tile.id, lena.id)).last_used_at = None
+    db.commit()
+    r = client.get(URL, headers=PAGE, follow_redirects=False)
+    assert r.status_code == 302
+    assert r.headers["location"] == f"{HUB}/?next=" + quote(f"{CHAT}/c/abc?x=1", safe="")
+    cookie = set_cookie(r, forward_auth.RENEW_MARKER)
+    assert "Max-Age=86400" in cookie and "HttpOnly" in cookie and "Path=/" in cookie
+    assert "Domain" not in cookie
+    assert db.get(models.TileAccess, (tile.id, lena.id)).last_used_at is not None
+    client.cookies.set(forward_auth.RENEW_MARKER, "1")
+    r = client.get(URL, headers=PAGE, follow_redirects=False)
+    assert r.status_code == 200
+    assert r.headers["x-hub-user"] == f"person-{lena.id}@hub.local"
