@@ -1,4 +1,5 @@
 # The family chat: Open WebUI behind the hub login (README_DOCKER.md, "The family chat").
+# Check it: INFOMANIAK_API_KEY=x docker compose -f compose.yaml --env-file .env.example config
 # Copy this folder's compose.yaml, Caddyfile and .env.example (as .env) to /volume1/docker/family-chat on the NAS.
 #
 # gate        Caddy, the only published port: asks the hub about every request (Caddyfile) and passes the hub's
@@ -72,21 +73,21 @@ services:
 
       # Chat: Infomaniak's OpenAI-compatible API (v2), no Ollama
       - OPENAI_API_BASE_URL=${INFOMANIAK_BASE_URL:?set INFOMANIAK_BASE_URL in .env}
-      - OPENAI_API_KEY=${INFOMANIAK_API_KEY:-}
+      - OPENAI_API_KEY=${INFOMANIAK_API_KEY:?set INFOMANIAK_API_KEY in .env}
       - ENABLE_OLLAMA_API=false
       - DEFAULT_MODELS=${INFOMANIAK_CHAT_MODEL:-}
       # Document uploads: embeddings through Infomaniak (v2), not a local model
       - RAG_EMBEDDING_ENGINE=openai
       - RAG_EMBEDDING_MODEL=${INFOMANIAK_EMBEDDING_MODEL:-}
       - RAG_OPENAI_API_BASE_URL=${INFOMANIAK_BASE_URL}
-      - RAG_OPENAI_API_KEY=${INFOMANIAK_API_KEY:-}
+      - RAG_OPENAI_API_KEY=${INFOMANIAK_API_KEY:?set INFOMANIAK_API_KEY in .env}
       # Images: Infomaniak has them on its v1 API only, in the sizes 1024x1024, 1024x1792, 1792x1024; no editing
       - ENABLE_IMAGE_GENERATION=true
       - IMAGE_GENERATION_ENGINE=openai
       - IMAGE_GENERATION_MODEL=${INFOMANIAK_IMAGE_MODEL:-}
       - IMAGE_SIZE=1024x1024
       - IMAGES_OPENAI_API_BASE_URL=${INFOMANIAK_V1_BASE_URL:?set INFOMANIAK_V1_BASE_URL in .env}
-      - IMAGES_OPENAI_API_KEY=${INFOMANIAK_API_KEY:-}
+      - IMAGES_OPENAI_API_KEY=${INFOMANIAK_API_KEY:?set INFOMANIAK_API_KEY in .env}
       - ENABLE_IMAGE_EDIT=false
       # Speech to text: pointed at Infomaniak (v1), so nothing ever runs the bundled Whisper. But Infomaniak's
       # transcription answers later (a batch id to fetch the text from), and Open WebUI waits for the text in the
@@ -94,7 +95,7 @@ services:
       - AUDIO_STT_ENGINE=openai
       - AUDIO_STT_MODEL=${INFOMANIAK_STT_MODEL:-}
       - AUDIO_STT_OPENAI_API_BASE_URL=${INFOMANIAK_V1_BASE_URL}
-      - AUDIO_STT_OPENAI_API_KEY=${INFOMANIAK_API_KEY:-}
+      - AUDIO_STT_OPENAI_API_KEY=${INFOMANIAK_API_KEY:?set INFOMANIAK_API_KEY in .env}
       - USER_PERMISSIONS_CHAT_STT=false
       - USER_PERMISSIONS_CHAT_CALL=false
       # Text to speech: Infomaniak has none, and the browser's own voice isn't Infomaniak: off
