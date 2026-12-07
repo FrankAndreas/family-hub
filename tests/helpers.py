@@ -78,6 +78,17 @@ def budget_tile(db, *people):
     return tile
 
 
+def chat_tile(db, *people, cf_audience=None):
+    """The Chat app (key "chat") straight in the database, for these people."""
+    from app import models
+
+    tile = models.Tile(name="Chat", local_url="https://chat.local.example.ch", app_key="chat", cf_audience=cf_audience)
+    tile.people.extend(people)
+    db.add(tile)
+    db.commit()
+    return tile
+
+
 def all_set_cookies(response) -> list[str]:
     return [v for k, v in response.headers.multi_items() if k == "set-cookie"]
 

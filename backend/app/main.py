@@ -10,6 +10,7 @@ from . import (
     config,
     database,
     database_setup,
+    forward_auth,
     keys,
     links,
     login_api,
@@ -56,6 +57,7 @@ app.include_router(login_api.router, prefix="/api")
 app.include_router(people_api.router, prefix="/api")
 app.include_router(session_api.router)
 app.include_router(apps_api.router)
+app.include_router(forward_auth.router)
 app.include_router(tiles_api.router, prefix="/api")
 app.include_router(wall_api.router)
 
