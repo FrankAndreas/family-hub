@@ -7,7 +7,7 @@ The hub runs as two containers from images on GitHub Container Registry (GHCR):
 - **frontend** (`ghcr.io/frankandreas/family-hub/frontend`): nginx serving the start page on port 8080 inside the
   container, forwarding `/api` and `/.well-known/jwks.json` to the backend
 
-It sits next to the other family apps on one NAS (budget 8081, job tracking 8082, meal planner 8085, hub **8086**).
+It sits next to the other family apps on one NAS (budget 8081, job tracking 8082, meal planner 8085, hub **8086**, family chat **8087**).
 
 ## Prerequisites
 
@@ -156,8 +156,9 @@ of this repository; the comments in its `compose.yaml` say what each Open WebUI 
 family.
 
 Through Infomaniak: chat, document uploads (their embeddings), and images. Off: web search, text to speech (Infomaniak
-has none), and for now speech to text: Infomaniak's transcription delivers its text later, by a batch ID, and Open
-WebUI expects it in the answer, so it can't work with Open WebUI as it is. Nothing runs a model on the NAS.
+has none), and for now speech to text: the microphone is off; audio files uploaded are not transcribed (the upload fails —
+Infomaniak's transcription answers later, by batch, which Open WebUI can't use). The engine stays pointed at
+Infomaniak, otherwise the bundled local Whisper would run on the NAS. Nothing runs a model on the NAS.
 
 1. **The tile.** In the hub, Einstellungen → Apps → a new app "Chat": home address `https://chat.local.<domain>`,
    outside address `https://chat.<domain>`, app key `chat`, and **at first only yourself ticked** (step 5).
@@ -186,7 +187,10 @@ WebUI expects it in the answer, so it can't work with Open WebUI as it is. Nothi
 
 Open WebUI's settings in `compose.yaml` are defaults: what the admin saves in Admin Settings wins from then on. Its
 data (accounts, chats, uploads) is in the Docker volume `family-chat_open-webui`, outside the folder: Hyper Backup
-of `/volume1/docker` doesn't have it. Updates are by hand: a new Open WebUI tag in `compose.yaml` (its release notes
+of `/volume1/docker` doesn't have it. To back it up, find it with `docker volume inspect family-chat_open-webui`, or
+copy it into the chat's folder, where Hyper Backup picks it up (stop the chat first for a consistent copy):
+`sudo docker run --rm -v family-chat_open-webui:/data -v $PWD:/backup alpine tar czf /backup/chat-backup.tgz -C /data .`
+Updates are by hand: a new Open WebUI tag in `compose.yaml` (its release notes
 first, and the user-mismatch check in the comments again), then `sudo docker-compose pull && sudo docker-compose up -d`.
 Logs: `sudo docker logs chat-gate`, `sudo docker logs chat-open-webui`.
 
@@ -196,11 +200,13 @@ Logs: `sudo docker logs chat-gate`, `sudo docker logs chat-open-webui`.
       `X-Hub-User: person-1@<COOKIE_DOMAIN>` while logged in as someone else; the chat stays that someone's.
 - [ ] Open WebUI isn't reachable from the LAN: `curl http://<NAS_IP>:8080` from another computer fails, and no port
       but 8087 belongs to the chat (`sudo docker ps`).
-- [ ] Someone not ticked on the tile gets the hub's "no access" page.
+- [ ] Someone not ticked on the tile sees a short text, "Kein Zugriff auf diese App.".
 - [ ] Answers stream (word by word) at `chat.local.<domain>` and at `chat.<domain>`.
-- [ ] Logging out in the hub ends the chat at the next click (the hub's login appears).
+- [ ] Logging out in the hub: the chat stops answering at the next click; reload the page and the hub's login
+      appears.
 - [ ] **Shared browser**: on one iPad, A uses the chat, logs out of the hub, B logs in and opens the chat: it shows
-      B's account, none of A's chats.
+      B's account, none of A's chats. On shared devices (the iPad), sign out in the chat itself (its sign-out also logs
+      out of the hub and clears the chat's own login) or close the tab before handing it over.
 - [ ] A PDF upload is answered from its content; an image is generated (both through Infomaniak).
 - [ ] Both containers stay within their memory limits (`sudo docker stats --no-stream chat-gate chat-open-webui`:
       Open WebUI 1 GB, the gate 64 MB); raise them in `compose.yaml` if they don't.

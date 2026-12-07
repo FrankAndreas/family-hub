@@ -59,6 +59,30 @@ else
     fail "without the cookie: $status '$body', upstream hits $(echo_hits /api/no-login)"
 fi
 
+# 2b. The hub asks for a renewal: its 302 and its cookie reach the browser, Open WebUI never sees the request
+hdrs="$(curl -s -D - -o /dev/null -H 'Cookie: hub_session=renew' "$base/c/renew")"
+if printf '%s' "$hdrs" | head -1 | grep -q ' 302' \
+    && printf '%s' "$hdrs" | grep -qi '^location: https://home.local.example.ch/?next=x'$'\r''$' \
+    && printf '%s' "$hdrs" | grep -qi '^set-cookie: hub_renew_tried=1; Max-Age=86400; Path=/; HttpOnly'$'\r''$' \
+    && [ "$(echo_hits /c/renew)" = 0 ]; then
+    pass "renewal: 302 to the hub with its Set-Cookie, upstream never reached"
+else
+    fail "renewal: $(printf '%s' "$hdrs" | tr '\r\n' '  '), upstream hits $(echo_hits /c/renew)"
+fi
+
+# 2c. A name with an umlaut (latin-1 in the header) reaches Open WebUI intact
+got="$(curl -s -H 'Cookie: hub_session=jurg' "$base/c/jurg" | python3 -c '
+import json, sys
+for name, value in json.load(sys.stdin)["headers"]:
+    if name.lower() == "x-hub-name":
+        print(value)
+' || true)"
+if [ "$got" = "Jürg" ]; then
+    pass "latin-1 name: upstream got Jürg intact"
+else
+    fail "latin-1 name: upstream got '${got:-<nothing>}'"
+fi
+
 # 3. Open WebUI's built files: no login needed, and still no X-Hub-* header
 for path in /_app/immutable/chunks/smoke.js /static/favicon.png /favicon.png /manifest.json; do
     status="$(curl -s -o /dev/null -w '%{http_code}' -H 'X-Hub-User: person-99@evil' "$base$path")"
