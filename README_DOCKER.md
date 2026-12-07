@@ -188,8 +188,11 @@ Infomaniak, otherwise the bundled local Whisper would run on the NAS. Nothing ru
 Open WebUI's settings in `compose.yaml` are defaults: what the admin saves in Admin Settings wins from then on. Its
 data (accounts, chats, uploads) is in the Docker volume `family-chat_open-webui`, outside the folder: Hyper Backup
 of `/volume1/docker` doesn't have it. To back it up, find it with `docker volume inspect family-chat_open-webui`, or
-copy it into the chat's folder, where Hyper Backup picks it up (stop the chat first for a consistent copy):
+copy it into the chat's folder, where Hyper Backup picks it up (stop the chat first for a consistent copy; run it in
+`/volume1/docker/family-chat`):
 `sudo docker run --rm -v family-chat_open-webui:/data -v $PWD:/backup alpine tar czf /backup/chat-backup.tgz -C /data .`
+The archive holds every chat and the chat's secret key: `sudo chmod 600 chat-backup.tgz` afterwards.
+
 Updates are by hand: a new Open WebUI tag in `compose.yaml` (its release notes
 first, and the user-mismatch check in the comments again), then `sudo docker-compose pull && sudo docker-compose up -d`.
 Logs: `sudo docker logs chat-gate`, `sudo docker logs chat-open-webui`.
