@@ -144,6 +144,67 @@ from there. Settings → Display & Brightness → Auto-Lock: *Never*; Accessibil
 in the wall to keep the iPad on it. **The Raspberry Pi**: Chromium in kiosk mode,
 `chromium --kiosk https://home.local.<domain>/wall`. Both reload the wall once a night, so updates arrive by themselves.
 
+### The family chat
+
+An LLM chat on the Infomaniak AI API: [Open WebUI](https://github.com/open-webui/open-webui) behind a small gate
+(Caddy) that asks the hub about every request. It's a tile on the hub and needs no login of its own: everyone lands in
+their own Open WebUI account, at home and from outside. Who may use it is the tile's ticks, like every other app;
+logging out of the hub (or a new PIN, or a deactivated person) ends the chat at once. The files are in `deploy/chat/`
+of this repository; the comments in its `compose.yaml` say what each Open WebUI setting does.
+
+**The Open WebUI admin can read everyone's chats** (and export them). That is Open WebUI's way and stays so: tell the
+family.
+
+Through Infomaniak: chat, document uploads (their embeddings), and images. Off: web search, text to speech (Infomaniak
+has none), and for now speech to text: Infomaniak's transcription delivers its text later, by a batch ID, and Open
+WebUI expects it in the answer, so it can't work with Open WebUI as it is. Nothing runs a model on the NAS.
+
+1. **The tile.** In the hub, Einstellungen → Apps → a new app "Chat": home address `https://chat.local.<domain>`,
+   outside address `https://chat.<domain>`, app key `chat`, and **at first only yourself ticked** (step 5).
+   `HUB_PUBLIC_URL` must be set in the hub's `.env` (the hub's address at home): without it, opening the chat without
+   a hub login shows a plain "not logged in" instead of the hub's login.
+2. **On the NAS.** Create `/volume1/docker/family-chat` and upload `compose.yaml`, `Caddyfile` and `.env.example` from
+   `deploy/chat/` into it, the last **renamed to `.env`**. Fill it in: the Infomaniak token and product ID, `GATE_PORT`
+   (8087), `HUB_INTERNAL_URL` (`http://<NAS_IP>:8086`), `HUB_PUBLIC_URL` and `CHAT_URL`. Then:
+   ```bash
+   cd /volume1/docker/family-chat
+   sudo chmod 600 .env
+   sudo docker-compose pull
+   sudo docker-compose up -d
+   ```
+   Open WebUI has no port of its own; the gate is the only way in. Its image is large (~1.6 GB to download).
+3. **At home** (DSM): **Control Panel → Login Portal → Advanced → Reverse Proxy → Create**: source HTTPS,
+   `chat.local.<domain>`, port 443, **Enable HSTS**; destination HTTP, `localhost`, port 8087 (`GATE_PORT`).
+   **Custom Header → Create → WebSocket** (Open WebUI streams its answers over a websocket). If long answers stop half
+   way, **Advanced Settings → Proxy read timeout** up to e.g. 600 seconds. Certificate: the `*.local.<domain>` one.
+4. **From outside** (Cloudflare): a tunnel route, subdomain `chat`, service `HTTP`, URL `<NAS_IP>:8087`; add
+   `chat.<domain>` to the family Access application (or give it its own and put its AUD tag on the tile, see "From
+   outside" above).
+5. **Open the chat yourself first**, from the tile: Open WebUI makes its first account the admin. Then, in Open
+   WebUI's Admin Settings, choose which models users may pick, and only then tick the others on the tile. Each
+   person's first visit makes their account (named `person-<id>@<COOKIE_DOMAIN>`, shown with their hub name).
+
+Open WebUI's settings in `compose.yaml` are defaults: what the admin saves in Admin Settings wins from then on. Its
+data (accounts, chats, uploads) is in the Docker volume `family-chat_open-webui`, outside the folder: Hyper Backup
+of `/volume1/docker` doesn't have it. Updates are by hand: a new Open WebUI tag in `compose.yaml` (its release notes
+first, and the user-mismatch check in the comments again), then `sudo docker-compose pull && sudo docker-compose up -d`.
+Logs: `sudo docker logs chat-gate`, `sudo docker logs chat-open-webui`.
+
+**Check once on the NAS** after setting it up (and after an Open WebUI update):
+
+- [ ] A spoofed header is ignored: in the browser's developer tools (or a header extension), send
+      `X-Hub-User: person-1@<COOKIE_DOMAIN>` while logged in as someone else; the chat stays that someone's.
+- [ ] Open WebUI isn't reachable from the LAN: `curl http://<NAS_IP>:8080` from another computer fails, and no port
+      but 8087 belongs to the chat (`sudo docker ps`).
+- [ ] Someone not ticked on the tile gets the hub's "no access" page.
+- [ ] Answers stream (word by word) at `chat.local.<domain>` and at `chat.<domain>`.
+- [ ] Logging out in the hub ends the chat at the next click (the hub's login appears).
+- [ ] **Shared browser**: on one iPad, A uses the chat, logs out of the hub, B logs in and opens the chat: it shows
+      B's account, none of A's chats.
+- [ ] A PDF upload is answered from its content; an image is generated (both through Infomaniak).
+- [ ] Both containers stay within their memory limits (`sudo docker stats --no-stream chat-gate chat-open-webui`:
+      Open WebUI 1 GB, the gate 64 MB); raise them in `compose.yaml` if they don't.
+
 ### Where the data is, and backups
 
 `data/` holds the database `hub.db` and `signing-key.pem`; `.env` holds the settings and secrets (the Resend key).

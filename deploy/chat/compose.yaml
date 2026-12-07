@@ -1,0 +1,126 @@
+# The family chat: Open WebUI behind the hub login (README_DOCKER.md, "The family chat").
+# Copy this folder's compose.yaml, Caddyfile and .env.example (as .env) to /volume1/docker/family-chat on the NAS.
+#
+# gate        Caddy, the only published port: asks the hub about every request (Caddyfile) and passes the hub's
+#             person on to Open WebUI in X-Hub-User / X-Hub-Name.
+# open-webui  no published port, reachable only from the gate (network "inside"); it reaches the internet for
+#             Infomaniak (network "outbound"), nothing else reaches it there.
+#
+# Open WebUI v0.13.5 (2026-11-25, the newest release when this was written), checked in its source at that tag:
+# - A session token whose user isn't the one in X-Hub-User is refused: backend/open_webui/utils/auth.py,
+#   get_current_user: `if trusted_email and user.email != trusted_email: raise HTTPException(401, 'User mismatch.
+#   Please sign in again.')`. The page then drops its token and signs in again from the header, so on a shared iPad
+#   the next person's hub login shows their own chats. API keys skip that check, so they stay off (ENABLE_API_KEYS).
+# - Sign-in with WEBUI_AUTH_TRUSTED_EMAIL_HEADER (routers/auths.py, signin): the header's address is the account;
+#   an unknown one gets an account right away (signup_handler, role DEFAULT_USER_ROLE), whatever ENABLE_SIGNUP says.
+#   The very first account becomes the admin. The page signs in by itself; what a login form would send is ignored.
+#   ENABLE_PASSWORD_AUTH must stay on (its default): sign-in refuses everything, the header too, without it.
+#   ENABLE_SIGNUP=false closes /api/v1/auths/signup; ENABLE_LOGIN_FORM=false hides the form.
+# - Most settings are defaults: once an admin saves one in Admin Settings, the saved value counts (ENABLE_PERSISTENT_
+#   CONFIG); image settings are copied once, on the first start, into an image connection.
+# - The image: the standard one. The slim variant (v0.13.5-slim, ~200 MB instead of ~1.6 GB) can't read PDFs or
+#   Word files without an extra extraction service and searches documents only in PostgreSQL with pgvector, so
+#   document uploads wouldn't work with this set-up. The standard image's bundled local models stay unused: every
+#   engine below is Infomaniak, and OFFLINE_MODE stops model downloads and the update check (not the Infomaniak calls).
+
+services:
+  gate:
+    image: caddy:2.11.9-alpine
+    container_name: chat-gate
+    ports:
+      - "${GATE_PORT:?set GATE_PORT in .env}:80"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+    environment:
+      # The hub as the gate reaches it (its frontend, which passes /api/ on to the backend), e.g. http://<NAS_IP>:8086
+      - HUB_INTERNAL_URL=${HUB_INTERNAL_URL:?set HUB_INTERNAL_URL in .env}
+      # For signing out: the hub's and the chat's addresses at home
+      - HUB_PUBLIC_URL=${HUB_PUBLIC_URL:?set HUB_PUBLIC_URL in .env}
+      - CHAT_URL=${CHAT_URL:?set CHAT_URL in .env}
+    networks:
+      - default
+      - inside
+    depends_on:
+      - open-webui
+    mem_limit: 64m
+    restart: unless-stopped
+    logging: &logging
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+  open-webui:
+    image: ghcr.io/open-webui/open-webui:v0.13.5
+    container_name: chat-open-webui
+    # No ports: the gate is the only way in
+    volumes:
+      - open-webui:/app/backend/data   # accounts, chats, uploads, and the key that signs its sessions
+    environment:
+      # Who is asking: only from the gate, which takes it from the hub
+      - WEBUI_AUTH_TRUSTED_EMAIL_HEADER=X-Hub-User
+      - WEBUI_AUTH_TRUSTED_NAME_HEADER=X-Hub-Name
+      - DEFAULT_USER_ROLE=user
+      - ENABLE_SIGNUP=false
+      - ENABLE_LOGIN_FORM=false
+      - ENABLE_API_KEYS=false
+      # Signing out goes on to the hub's logout (the gate's /hub-logout, see Caddyfile)
+      - WEBUI_AUTH_SIGNOUT_REDIRECT_URL=/hub-logout
+      - WEBUI_URL=${CHAT_URL:?set CHAT_URL in .env}
+      # In the volume: otherwise every new container makes a new key and ends everyone's session once
+      - WEBUI_SECRET_KEY_FILE=/app/backend/data/.webui_secret_key
+
+      # Chat: Infomaniak's OpenAI-compatible API (v2), no Ollama
+      - OPENAI_API_BASE_URL=${INFOMANIAK_BASE_URL:?set INFOMANIAK_BASE_URL in .env}
+      - OPENAI_API_KEY=${INFOMANIAK_API_KEY:-}
+      - ENABLE_OLLAMA_API=false
+      - DEFAULT_MODELS=${INFOMANIAK_CHAT_MODEL:-}
+      # Document uploads: embeddings through Infomaniak (v2), not a local model
+      - RAG_EMBEDDING_ENGINE=openai
+      - RAG_EMBEDDING_MODEL=${INFOMANIAK_EMBEDDING_MODEL:-}
+      - RAG_OPENAI_API_BASE_URL=${INFOMANIAK_BASE_URL}
+      - RAG_OPENAI_API_KEY=${INFOMANIAK_API_KEY:-}
+      # Images: Infomaniak has them on its v1 API only, in the sizes 1024x1024, 1024x1792, 1792x1024; no editing
+      - ENABLE_IMAGE_GENERATION=true
+      - IMAGE_GENERATION_ENGINE=openai
+      - IMAGE_GENERATION_MODEL=${INFOMANIAK_IMAGE_MODEL:-}
+      - IMAGE_SIZE=1024x1024
+      - IMAGES_OPENAI_API_BASE_URL=${INFOMANIAK_V1_BASE_URL:?set INFOMANIAK_V1_BASE_URL in .env}
+      - IMAGES_OPENAI_API_KEY=${INFOMANIAK_API_KEY:-}
+      - ENABLE_IMAGE_EDIT=false
+      # Speech to text: pointed at Infomaniak (v1), so nothing ever runs the bundled Whisper. But Infomaniak's
+      # transcription answers later (a batch id to fetch the text from), and Open WebUI waits for the text in the
+      # answer, so it can't work yet: the microphone and voice calls stay off for users (README_DOCKER.md).
+      - AUDIO_STT_ENGINE=openai
+      - AUDIO_STT_MODEL=${INFOMANIAK_STT_MODEL:-}
+      - AUDIO_STT_OPENAI_API_BASE_URL=${INFOMANIAK_V1_BASE_URL}
+      - AUDIO_STT_OPENAI_API_KEY=${INFOMANIAK_API_KEY:-}
+      - USER_PERMISSIONS_CHAT_STT=false
+      - USER_PERMISSIONS_CHAT_CALL=false
+      # Text to speech: Infomaniak has none, and the browser's own voice isn't Infomaniak: off
+      - USER_PERMISSIONS_CHAT_TTS=false
+
+      # Nothing else leaves the house: no web search, no community sharing, no update check or model downloads.
+      # Tether, which replaced the "direct connections" (people's own model servers), has no switch: the gate
+      # refuses its path.
+      - ENABLE_WEB_SEARCH=false
+      - ENABLE_COMMUNITY_SHARING=false
+      - OFFLINE_MODE=true
+    networks:
+      - inside
+      - outbound
+    mem_limit: 1g
+    restart: unless-stopped
+    logging: *logging
+
+networks:
+  # The gate's way to the hub (<NAS_IP>:8086)
+  default:
+  # Gate ↔ Open WebUI, nothing else on it, no way out
+  inside:
+    internal: true
+  # Open WebUI's way to Infomaniak; no published port, so nothing comes in this way
+  outbound:
+
+volumes:
+  open-webui:

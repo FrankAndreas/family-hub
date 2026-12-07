@@ -1,0 +1,30 @@
+# Smoke test of the chat gate: the real Caddyfile, with fake_hub.py as the hub and as Open WebUI.
+# Run it with run.sh (it starts, checks and removes everything).
+
+services:
+  gate:
+    image: caddy:2.11.9-alpine
+    volumes:
+      - ../Caddyfile:/etc/caddy/Caddyfile:ro
+    environment:
+      - HUB_INTERNAL_URL=http://hub:8000
+      - HUB_PUBLIC_URL=https://home.local.example.ch
+      - CHAT_URL=https://chat.local.example.ch
+    ports:
+      - "127.0.0.1:${SMOKE_PORT:-18087}:80"
+    depends_on:
+      - hub
+      - open-webui
+
+  hub:
+    image: python:3.12-alpine
+    volumes:
+      - ./fake_hub.py:/fake_hub.py:ro
+    command: ["python", "-u", "/fake_hub.py", "hub"]
+
+  # Named as in the real compose file: the Caddyfile proxies to open-webui:8080
+  open-webui:
+    image: python:3.12-alpine
+    volumes:
+      - ./fake_hub.py:/fake_hub.py:ro
+    command: ["python", "-u", "/fake_hub.py", "echo"]
