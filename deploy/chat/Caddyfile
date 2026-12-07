@@ -1,0 +1,53 @@
+# The chat's gate (README_DOCKER.md, "The family chat"): every request asks the hub whether its sender may use the
+# chat, and only then goes on to Open WebUI, with the hub's person in X-Hub-User. Plain HTTP: TLS ends at the DSM
+# reverse proxy or at Cloudflare. Smoke test: deploy/chat/smoke/run.sh.
+{
+	auto_https off
+	admin off
+	# No access log. Caddy writes a request into its log when Open WebUI can't be reached; it hides cookies and
+	# Authorization by itself, and the filter hides the Cloudflare token too.
+	log default {
+		format filter {
+			wrap console
+			request>headers>Cf-Access-Jwt-Assertion delete
+			request>headers>Cookie delete
+			request>headers>Authorization delete
+		}
+	}
+}
+
+:80 {
+	# In this order (a route keeps it):
+	route {
+		# 1. Who someone is only ever comes from the hub
+		request_header -X-Hub-User
+		request_header -X-Hub-Name
+
+		# Signing out in Open WebUI (WEBUI_AUTH_SIGNOUT_REDIRECT_URL=/hub-logout) ends the hub login too: at home on
+		# the hub's logout page, from outside with Cloudflare Access's logout (as the other apps do)
+		@signout_outside {
+			path /hub-logout
+			header Cf-Connecting-Ip *
+		}
+		redir @signout_outside /cdn-cgi/access/logout 302
+		redir /hub-logout {$HUB_PUBLIC_URL}/logout?next={$CHAT_URL}/ 302
+
+		# 2. Open WebUI's built files (Open WebUI v0.13.5: SvelteKit's /_app/immutable/, the backend's /static/, the
+		# favicon, the generated PWA manifest) hold no data: no hub check, so a page load asks the hub a few times
+		# instead of dozens. Caddy matches the cleaned path, so /static/../api/ is not one of them.
+		@static path /_app/immutable/* /static/* /favicon.png /manifest.json
+		reverse_proxy @static open-webui:8080
+
+		# 3. Everything else: the hub decides. Its non-200 answers (401, 403, 302 to the login) go back as they are.
+		forward_auth {$HUB_INTERNAL_URL} {
+			uri /api/apps/chat/forward-auth
+			copy_headers X-Hub-User X-Hub-Name
+		}
+
+		# Tether (people's own computers and model servers in Open WebUI, what were "direct connections") stays off
+		respond /api/v1/tether/* 403
+
+		# 4. Open WebUI, websockets and streamed answers included
+		reverse_proxy open-webui:8080
+	}
+}
