@@ -1,8 +1,8 @@
-fastapi==0.165.0
-uvicorn==0.54.0
+fastapi==0.165.1
+uvicorn==0.55.0
 sqlalchemy==2.1.9
 pydantic==2.14.4
-bcrypt==5.0.0
+bcrypt==5.1.0
 pyjwt==2.15.1
 # EdDSA signatures for the login tokens, RS256 for Cloudflare Access tokens
 cryptography==50.0.2
