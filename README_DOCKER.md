@@ -233,6 +233,9 @@ are in `deploy/brick-tidy/` of this repository; Brick Tidy itself still runs wit
    cd /volume1/docker/brick-tidy
    sudo docker-compose up -d --remove-orphans
    ```
+   If Brick Tidy runs as a **Container Manager project** under another name (its `docs/deploy-nas.md` offers that),
+   stop and delete that project in Container Manager first (not the folder), or `docker-compose up` fails with
+   "container name brick-tidy is already in use". The folder, `data` and `.env` stay.
    Brick Tidy no longer has a port of its own (its old 8080 is gone); the gate is the only way in. Its nightly update
    (`scripts/nas-update.sh` from its repo) keeps working: the service is still called `brick-tidy`.
 3. **At home** (DSM): **Control Panel → Login Portal → Advanced → Reverse Proxy → Create**: source HTTPS,

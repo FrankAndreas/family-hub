@@ -21,6 +21,8 @@ fail() { echo "FAIL  $1"; failed=1; }
 
 # How often the echo server (Brick Tidy's stand-in) saw a path
 echo_hits() { "${compose[@]}" logs --no-log-prefix brick-tidy 2>/dev/null | grep -cF "ECHO GET $1" || true; }
+# How often it saw exactly this path (for "/", which every path starts with)
+echo_exact() { "${compose[@]}" logs --no-log-prefix brick-tidy 2>/dev/null | grep -cxF "ECHO GET $1" || true; }
 
 # The X-Hub-* headers the echo server got, from its JSON answer, as sorted "name=value" lines
 hub_headers() {
@@ -50,7 +52,7 @@ fi
 
 # 2. Without a login: a page load goes to the hub, data gets the hub's 401, Brick Tidy never sees either
 loc="$(curl -s -o /dev/null -w '%{http_code} %{redirect_url}' "$base/")"
-if [ "$loc" = "302 https://home.local.example.ch/?next=x" ] && [ "$(echo_hits '/ ')" = 0 ]; then
+if [ "$loc" = "302 https://home.local.example.ch/?next=x" ] && [ "$(echo_exact /)" = 0 ]; then
     pass "page load without the cookie: 302 to the hub"
 else
     fail "page load without the cookie: $loc"
@@ -64,6 +66,14 @@ for path in /api/projects /media/photos/1/x.jpg /media/crops/1/x.jpg /index.html
         fail "$path without the cookie: $status '$body', upstream hits $(echo_hits "$path")"
     fi
 done
+
+# 2b. With a login the page itself reaches Brick Tidy (and the count above can see it)
+status="$(curl -s -o /dev/null -w '%{http_code}' -H 'Cookie: hub_session=ok' "$base/")"
+if [ "$status" = 200 ] && [ "$(echo_exact /)" = 1 ]; then
+    pass "page load with the cookie: 200, upstream reached once"
+else
+    fail "page load with the cookie: $status, upstream hits $(echo_exact /)"
+fi
 
 # 3. A person without access: the hub's 403
 status="$(curl -s -o /dev/null -w '%{http_code}' -H 'Cookie: hub_session=other' "$base/api/no-access")"
