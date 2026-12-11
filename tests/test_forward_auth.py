@@ -219,3 +219,28 @@ def test_a_login_in_its_last_week_goes_through_the_hub_once(client, db, configur
     r = client.get(URL, headers=PAGE, follow_redirects=False)
     assert r.status_code == 200
     assert r.headers["x-hub-user"] == f"person-{lena.id}@hub.local"
+
+
+def test_sends_the_persons_theme(client, db):
+    lena = make_person(db, "Lena")
+    lena.theme = "pastel"
+    db.commit()
+    chat_tile(db, lena)
+    log_in(client, lena)
+    assert client.get(URL).headers["x-hub-theme"] == "pastel"
+
+
+def test_sends_the_default_theme_when_none_picked(client, db):
+    lena = make_person(db, "Lena")
+    chat_tile(db, lena)
+    log_in(client, lena)
+    assert client.get(URL).headers["x-hub-theme"] == "aurora"
+
+
+def test_no_theme_without_access(client, db):
+    lena = make_person(db, "Lena")
+    chat_tile(db)
+    log_in(client, lena)
+    r = client.get(URL)
+    assert r.status_code == 403
+    assert "x-hub-theme" not in r.headers
