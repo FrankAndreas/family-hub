@@ -1,0 +1,28 @@
+# Smoke test of Brick Tidy's gate: the real Caddyfile, with fake_hub.py as the hub and as Brick Tidy.
+# Run it with run.sh (it starts, checks and removes everything).
+
+services:
+  gate:
+    image: caddy:2.11.9-alpine
+    volumes:
+      - ../Caddyfile:/etc/caddy/Caddyfile:ro
+    environment:
+      - HUB_INTERNAL_URL=http://hub:8000
+    ports:
+      - "127.0.0.1:${SMOKE_PORT:-18088}:80"
+    depends_on:
+      - hub
+      - brick-tidy
+
+  hub:
+    image: python:3.12-alpine
+    volumes:
+      - ./fake_hub.py:/fake_hub.py:ro
+    command: ["python", "-u", "/fake_hub.py", "hub"]
+
+  # Named as in the real compose file: the Caddyfile proxies to brick-tidy:8080
+  brick-tidy:
+    image: python:3.12-alpine
+    volumes:
+      - ./fake_hub.py:/fake_hub.py:ro
+    command: ["python", "-u", "/fake_hub.py", "echo"]

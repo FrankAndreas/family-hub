@@ -1,0 +1,43 @@
+# Brick Tidy's gate (README_DOCKER.md, "Brick Tidy"): every request for its data asks the hub whether its sender may
+# use Brick Tidy, and only then goes on to it, with the person's hub theme in X-Hub-Theme. Brick Tidy has no login of
+# its own; the gate is what keeps its projects and its AI keys to the family. Plain HTTP: TLS ends at the DSM reverse
+# proxy or at Cloudflare. Smoke test: deploy/brick-tidy/smoke/run.sh.
+{
+	auto_https off
+	admin off
+	# No access log. Caddy writes a request into its log when Brick Tidy can't be reached; it hides cookies and
+	# Authorization by itself, and the filter hides the Cloudflare token too.
+	log default {
+		format filter {
+			wrap console
+			request>headers>Cf-Access-Jwt-Assertion delete
+			request>headers>Cookie delete
+			request>headers>Authorization delete
+		}
+	}
+}
+
+:80 {
+	# In this order (a route keeps it):
+	route {
+		# 1. Who someone is and their theme only ever come from the hub
+		request_header -X-Hub-User
+		request_header -X-Hub-Name
+		request_header -X-Hub-Theme
+
+		# 2. The app's own files (frontend/: script, styles, theme, icons, manifest, service worker) hold no data: no
+		# hub check. The page itself (/, /index.html), /api/ and the photos under /media/ are not among them. Caddy
+		# matches the cleaned path, so /theme/../api/ is not one of them.
+		@static path /app.js /style.css /sw.js /manifest.webmanifest /icon.svg /icon-*.png /apple-touch-icon.png /theme/*
+		reverse_proxy @static brick-tidy:8080
+
+		# 3. Everything else: the hub decides. Its non-200 answers (401, 403, 302 to the login) go back as they are.
+		forward_auth {$HUB_INTERNAL_URL} {
+			uri /api/apps/bricks/forward-auth
+			copy_headers X-Hub-Theme
+		}
+
+		# 4. Brick Tidy
+		reverse_proxy brick-tidy:8080
+	}
+}
