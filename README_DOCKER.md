@@ -7,7 +7,7 @@ The hub runs as two containers from images on GitHub Container Registry (GHCR):
 - **frontend** (`ghcr.io/frankandreas/family-hub/frontend`): nginx serving the start page on port 8080 inside the
   container, forwarding `/api` and `/.well-known/jwks.json` to the backend
 
-It sits next to the other family apps on one NAS (budget 8081, job tracking 8082, meal planner 8085, hub **8086**, family chat **8087**).
+It sits next to the other family apps on one NAS (budget 8081, job tracking 8082, meal planner 8085, hub **8086**, family chat **8087**, Brick Tidy **8088**).
 
 ## Prerequisites
 
@@ -213,6 +213,44 @@ Logs: `sudo docker logs chat-gate`, `sudo docker logs chat-open-webui`.
 - [ ] A PDF upload is answered from its content; an image is generated (both through Infomaniak).
 - [ ] Both containers stay within their memory limits (`sudo docker stats --no-stream chat-gate chat-open-webui`:
       Open WebUI 1 GB, the gate 64 MB); raise them in `compose.yaml` if they don't.
+
+### Brick Tidy
+
+[Brick Tidy](https://github.com/FrankAndreas/brick-tidy), the LEGO clean-up assistant, behind the same kind of gate
+as the chat: a tile on the hub, no login of its own, and each person sees it in their own hub theme. Who may use it is
+the tile's ticks. Its projects are shared by everyone who may use it (Brick Tidy has no accounts). The gate also keeps
+its AI keys (Infomaniak, Claude) to the family: without it, anyone who reaches Brick Tidy could use them. The files
+are in `deploy/brick-tidy/` of this repository; Brick Tidy itself still runs without the hub (its README).
+
+1. **The tile.** In the hub, Einstellungen → Apps → a new app "Brick Tidy", icon 🧱: home address
+   `https://lego.local.<domain>`, outside address `https://lego.<domain>` (or none: home only), app key `bricks`, and
+   the people who may use it ticked. `HUB_PUBLIC_URL` must be set in the hub's `.env`, as for the chat.
+2. **On the NAS.** Brick Tidy's folder (`/volume1/docker/brick-tidy`, set up as in its `docs/deploy-nas.md`) keeps its
+   `data` and `.env`. Upload `compose.yaml` and `Caddyfile` from `deploy/brick-tidy/` into it, replacing its own
+   `compose.yaml`, and add the lines of `deploy/brick-tidy/.env.example` to its `.env` (`GATE_PORT=8088`,
+   `HUB_INTERNAL_URL=http://<NAS_IP>:8086`). Then:
+   ```bash
+   cd /volume1/docker/brick-tidy
+   sudo docker-compose up -d --remove-orphans
+   ```
+   Brick Tidy no longer has a port of its own (its old 8080 is gone); the gate is the only way in. Its nightly update
+   (`scripts/nas-update.sh` from its repo) keeps working: the service is still called `brick-tidy`.
+3. **At home** (DSM): **Control Panel → Login Portal → Advanced → Reverse Proxy → Create**: source HTTPS,
+   `lego.local.<domain>`, port 443, **Enable HSTS**; destination HTTP, `localhost`, port 8088. Certificate: the
+   `*.local.<domain>` one. With HTTPS the app can also be installed on the phone's home screen.
+4. **From outside** (optional, Cloudflare): a tunnel route, subdomain `lego`, service `HTTP`, URL `<NAS_IP>:8088`;
+   add `lego.<domain>` to the family Access application, as for the chat.
+
+Logs: `sudo docker logs bricks-gate`, `sudo docker logs brick-tidy`. Smoke test of the gate on any computer with
+Docker: `deploy/brick-tidy/smoke/run.sh`.
+
+**Check once on the NAS** after setting it up:
+
+- [ ] Brick Tidy isn't reachable from the LAN: `curl http://<NAS_IP>:8080` from another computer fails.
+- [ ] Someone not ticked on the tile sees "Kein Zugriff auf diese App.".
+- [ ] It shows your hub theme and no theme picker; after changing your theme in the hub, a reload shows the new one.
+- [ ] Taking a photo works (upload through the gate), at `lego.local.<domain>` and, if set up, at `lego.<domain>`.
+- [ ] The gate stays within its memory limit (`sudo docker stats --no-stream bricks-gate`: 64 MB).
 
 ### Where the data is, and backups
 

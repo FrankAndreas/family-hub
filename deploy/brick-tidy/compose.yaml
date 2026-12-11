@@ -1,0 +1,54 @@
+# Brick Tidy behind the hub login (README_DOCKER.md, "Brick Tidy"). Brick Tidy itself: github.com/FrankAndreas/brick-tidy.
+# Check it in a copy of this folder: cp .env.example .env && docker compose config -q
+# Copy this folder's compose.yaml and Caddyfile into Brick Tidy's folder on the NAS (/volume1/docker/brick-tidy), in
+# place of its own compose.yaml (brick-tidy's docker-compose.nas.yml). ./data and .env stay as they are; add the lines
+# of this folder's .env.example to .env.
+#
+# gate        Caddy, the only published port: asks the hub about every request for data (Caddyfile) and passes the
+#             person's hub theme on to Brick Tidy in X-Hub-Theme.
+# brick-tidy  no published port, reachable only from the gate (network "inside"); it reaches the internet for
+#             Brickognize, Rebrickable and the AI (network "outbound"), nothing else reaches it there. Service and
+#             container keep the name brick-tidy, so brick-tidy's scripts/nas-update.sh (nightly update with database
+#             backup and rollback) keeps updating it from this file.
+
+services:
+  gate:
+    image: caddy:2.11.9-alpine
+    container_name: bricks-gate
+    ports:
+      - "${GATE_PORT:?set GATE_PORT in .env}:80"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+    environment:
+      # The hub as the gate reaches it (its frontend, which passes /api/ on to the backend), e.g. http://<NAS_IP>:8086
+      - HUB_INTERNAL_URL=${HUB_INTERNAL_URL:?set HUB_INTERNAL_URL in .env}
+    networks:
+      - default
+      - inside
+    depends_on:
+      - brick-tidy
+    mem_limit: 64m
+    restart: unless-stopped
+
+  brick-tidy:
+    image: ghcr.io/frankandreas/brick-tidy:latest
+    container_name: brick-tidy
+    user: "${PUID:-1000}:${PGID:-1000}"
+    volumes:
+      - ./data:/data    # database, photos, Rebrickable CSVs
+    env_file: .env      # PUID/PGID and Brick Tidy's own settings (its .env.example)
+    environment:
+      DATA_DIR: /data
+    networks:
+      - inside
+      - outbound
+    restart: unless-stopped
+
+networks:
+  # The gate's way out to the hub, and the published port
+  default:
+  # Gate ↔ Brick Tidy only
+  inside:
+    internal: true
+  # Brick Tidy → Brickognize, Rebrickable, the AI
+  outbound:
