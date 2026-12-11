@@ -1,7 +1,7 @@
 """The gate in front of an app that has no hub login of its own (Caddy forward_auth): who is asking, and may they.
 
-Caddy asks on every request; the answer's headers say who it is (X-Hub-User, X-Hub-Name), which the app trusts because
-only the gate can reach it."""
+Caddy asks on every request; the answer's headers say who it is (X-Hub-User, X-Hub-Name) and their theme (X-Hub-Theme),
+which the app trusts because only the gate can reach it."""
 
 from urllib.parse import quote, urlsplit
 
@@ -79,7 +79,8 @@ def forward_auth(key: str, request: Request, db: Session = Depends(get_db)):
         return PlainTextResponse(texts["access"], status_code=403)
     session_api.note_use(db, session_api.AppLogin(person, tile))
     db.commit()
-    headers = {"X-Hub-User": hub_user(person)}
+    # The person's theme, for an app that shows the family look without a login of its own (Brick Tidy)
+    headers = {"X-Hub-User": hub_user(person), "X-Hub-Theme": person.theme_or_default}
     name = header_name(person.name)
     if name is not None:
         headers["X-Hub-Name"] = name
