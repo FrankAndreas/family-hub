@@ -1,7 +1,7 @@
 # family-hub
 
 The family's front door: one start page with a tile per app, and one family login that every family app accepts.
-Self-hosted on a NAS next to the apps (family-budget-dashboard, family-chore, family-job-tracking, meal-planer, ...),
+Self-hosted on a NAS next to the apps (family-budget-dashboard, family-chore, family-job-tracking, meal-planer, family-survey, ...),
 same stack and look. German by default, English per person.
 
 - **People in one place**: name, e-mail address, PIN, parent or child, colour. Parents add family members and set PINs
