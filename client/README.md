@@ -52,3 +52,12 @@ fake = FakeHub(hub.client, on_change=hub_people.forget)
 monkeypatch.setattr(hub.client, "transport", fake)
 token = fake.add("Lena", role="CHILD")      # "tok-Lena"; cloudflare_token("Lena") from outside
 ```
+
+The Go module has the same fake for Go apps ([go/README.md](../go/README.md)), and its tests compare it with this one's
+answers in a golden file. After a change to `fake.py`, regenerate that file (CI fails otherwise) and bring the Go fake
+in line, from the repository root:
+
+```bash
+PYTHONPATH=client python3 go/hub/fakehub/testdata/dump_python_fake.py
+scripts/go-dev.sh go test ./hub/...
+```

@@ -38,7 +38,8 @@ Running it on the NAS: [README_DOCKER.md](README_DOCKER.md).
 
 An app that switches to the hub drops its own PINs and asks the hub who is logged in, with `GET <hub>/api/session`.
 A Python app does this with the client package in [client/](client/README.md) (asking, the cache, the rules for logins
-from outside, and a fake hub for its tests that family-hub's tests keep in step with the hub):
+from outside, and a fake hub for its tests that family-hub's tests keep in step with the hub); a Go app with the Go
+module in [go/](go/README.md), which also has the apps' picture processing:
 
 - **A request from outside** carries `Cf-Connecting-Ip` (Cloudflare sets it on everything through the tunnel). The app
   passes on that header and `Cf-Access-Jwt-Assertion`, **and never a `hub_session` cookie**: one arriving from outside
