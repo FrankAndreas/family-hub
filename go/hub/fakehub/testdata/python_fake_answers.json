@@ -1,0 +1,2005 @@
+[
+ {
+  "body": {
+   "person": {
+    "color": "#f59e0b",
+    "id": 5,
+    "language": "de",
+    "name": "Mama",
+    "role": "PARENT",
+    "theme": "aurora"
+   },
+   "renew": false,
+   "valid": true
+  },
+  "caller": "home Mama",
+  "headers": {
+   "Authorization": "Bearer tok-Mama"
+  },
+  "path": "/api/session",
+  "status": 200
+ },
+ {
+  "body": {
+   "access": true,
+   "person": {
+    "color": "#f59e0b",
+    "id": 5,
+    "language": "de",
+    "name": "Mama",
+    "role": "PARENT",
+    "theme": "aurora"
+   },
+   "renew": false,
+   "valid": true
+  },
+  "caller": "home Mama",
+  "headers": {
+   "Authorization": "Bearer tok-Mama"
+  },
+  "path": "/api/session?app=budget",
+  "status": 200
+ },
+ {
+  "body": {
+   "access": false,
+   "person": {
+    "color": "#f59e0b",
+    "id": 5,
+    "language": "de",
+    "name": "Mama",
+    "role": "PARENT",
+    "theme": "aurora"
+   },
+   "renew": false,
+   "valid": true
+  },
+  "caller": "home Mama",
+  "headers": {
+   "Authorization": "Bearer tok-Mama"
+  },
+  "path": "/api/session?app=nope",
+  "status": 200
+ },
+ {
+  "body": {
+   "person": {
+    "color": "#f59e0b",
+    "id": 5,
+    "language": "de",
+    "name": "Mama",
+    "role": "PARENT",
+    "theme": "aurora"
+   },
+   "renew": false,
+   "valid": true
+  },
+  "caller": "home Mama",
+  "headers": {
+   "Authorization": "Bearer tok-Mama"
+  },
+  "path": "/api/session?app=",
+  "status": 200
+ },
+ {
+  "body": [
+   {
+    "color": null,
+    "id": 2,
+    "language": "de",
+    "name": "anna",
+    "role": "CHILD",
+    "theme": "aurora"
+   },
+   {
+    "color": null,
+    "id": 9,
+    "language": "en",
+    "name": "Lena",
+    "role": "CHILD",
+    "theme": "daely"
+   },
+   {
+    "color": "#f59e0b",
+    "id": 5,
+    "language": "de",
+    "name": "Mama",
+    "role": "PARENT",
+    "theme": "aurora"
+   }
+  ],
+  "caller": "home Mama",
+  "headers": {
+   "Authorization": "Bearer tok-Mama"
+  },
+  "path": "/api/apps/budget/people",
+  "status": 200
+ },
+ {
+  "body": null,
+  "caller": "home Mama",
+  "headers": {
+   "Authorization": "Bearer tok-Mama"
+  },
+  "path": "/api/apps/nope/people",
+  "status": 404
+ },
+ {
+  "body": [
+   {
+    "color": null,
+    "id": 2,
+    "language": "de",
+    "name": "anna",
+    "role": "CHILD",
+    "theme": "aurora"
+   },
+   {
+    "color": null,
+    "id": 9,
+    "language": "en",
+    "name": "Lena",
+    "role": "CHILD",
+    "theme": "daely"
+   },
+   {
+    "color": "#f59e0b",
+    "id": 5,
+    "language": "de",
+    "name": "Mama",
+    "role": "PARENT",
+    "theme": "aurora"
+   }
+  ],
+  "caller": "home Mama",
+  "headers": {
+   "Authorization": "Bearer tok-Mama"
+  },
+  "path": "/api/apps/bud%67et/people",
+  "status": 200
+ },
+ {
+  "body": null,
+  "caller": "home Mama",
+  "headers": {
+   "Authorization": "Bearer tok-Mama"
+  },
+  "path": "/api/apps/budget/people/",
+  "status": 404
+ },
+ {
+  "body": null,
+  "caller": "home Mama",
+  "headers": {
+   "Authorization": "Bearer tok-Mama"
+  },
+  "path": "/api/elsewhere",
+  "status": 404
+ },
+ {
+  "body": {
+   "person": {
+    "color": null,
+    "id": 2,
+    "language": "de",
+    "name": "anna",
+    "role": "CHILD",
+    "theme": "aurora"
+   },
+   "renew": false,
+   "valid": true
+  },
+  "caller": "home anna",
+  "headers": {
+   "Authorization": "Bearer tok-anna"
+  },
+  "path": "/api/session",
+  "status": 200
+ },
+ {
+  "body": {
+   "access": true,
+   "person": {
+    "color": null,
+    "id": 2,
+    "language": "de",
+    "name": "anna",
+    "role": "CHILD",
+    "theme": "aurora"
+   },
+   "renew": false,
+   "valid": true
+  },
+  "caller": "home anna",
+  "headers": {
+   "Authorization": "Bearer tok-anna"
+  },
+  "path": "/api/session?app=budget",
+  "status": 200
+ },
+ {
+  "body": {
+   "access": false,
+   "person": {
+    "color": null,
+    "id": 2,
+    "language": "de",
+    "name": "anna",
+    "role": "CHILD",
+    "theme": "aurora"
+   },
+   "renew": false,
+   "valid": true
+  },
+  "caller": "home anna",
+  "headers": {
+   "Authorization": "Bearer tok-anna"
+  },
+  "path": "/api/session?app=nope",
+  "status": 200
+ },
+ {
+  "body": {
+   "person": {
+    "color": null,
+    "id": 2,
+    "language": "de",
+    "name": "anna",
+    "role": "CHILD",
+    "theme": "aurora"
+   },
+   "renew": false,
+   "valid": true
+  },
+  "caller": "home anna",
+  "headers": {
+   "Authorization": "Bearer tok-anna"
+  },
+  "path": "/api/session?app=",
+  "status": 200
+ },
+ {
+  "body": [
+   {
+    "color": null,
+    "id": 2,
+    "language": "de",
+    "name": "anna",
+    "role": "CHILD",
+    "theme": "aurora"
+   },
+   {
+    "color": null,
+    "id": 9,
+    "language": "en",
+    "name": "Lena",
+    "role": "CHILD",
+    "theme": "daely"
+   },
+   {
+    "color": "#f59e0b",
+    "id": 5,
+    "language": "de",
+    "name": "Mama",
+    "role": "PARENT",
+    "theme": "aurora"
+   }
+  ],
+  "caller": "home anna",
+  "headers": {
+   "Authorization": "Bearer tok-anna"
+  },
+  "path": "/api/apps/budget/people",
+  "status": 200
+ },
+ {
+  "body": null,
+  "caller": "home anna",
+  "headers": {
+   "Authorization": "Bearer tok-anna"
+  },
+  "path": "/api/apps/nope/people",
+  "status": 404
+ },
+ {
+  "body": [
+   {
+    "color": null,
+    "id": 2,
+    "language": "de",
+    "name": "anna",
+    "role": "CHILD",
+    "theme": "aurora"
+   },
+   {
+    "color": null,
+    "id": 9,
+    "language": "en",
+    "name": "Lena",
+    "role": "CHILD",
+    "theme": "daely"
+   },
+   {
+    "color": "#f59e0b",
+    "id": 5,
+    "language": "de",
+    "name": "Mama",
+    "role": "PARENT",
+    "theme": "aurora"
+   }
+  ],
+  "caller": "home anna",
+  "headers": {
+   "Authorization": "Bearer tok-anna"
+  },
+  "path": "/api/apps/bud%67et/people",
+  "status": 200
+ },
+ {
+  "body": null,
+  "caller": "home anna",
+  "headers": {
+   "Authorization": "Bearer tok-anna"
+  },
+  "path": "/api/apps/budget/people/",
+  "status": 404
+ },
+ {
+  "body": null,
+  "caller": "home anna",
+  "headers": {
+   "Authorization": "Bearer tok-anna"
+  },
+  "path": "/api/elsewhere",
+  "status": 404
+ },
+ {
+  "body": {
+   "person": {
+    "color": null,
+    "id": 9,
+    "language": "en",
+    "name": "Lena",
+    "role": "CHILD",
+    "theme": "daely"
+   },
+   "renew": true,
+   "valid": true
+  },
+  "caller": "home Lena",
+  "headers": {
+   "Authorization": "Bearer tok-Lena"
+  },
+  "path": "/api/session",
+  "status": 200
+ },
+ {
+  "body": {
+   "access": true,
+   "person": {
+    "color": null,
+    "id": 9,
+    "language": "en",
+    "name": "Lena",
+    "role": "CHILD",
+    "theme": "daely"
+   },
+   "renew": true,
+   "valid": true
+  },
+  "caller": "home Lena",
+  "headers": {
+   "Authorization": "Bearer tok-Lena"
+  },
+  "path": "/api/session?app=budget",
+  "status": 200
+ },
+ {
+  "body": {
+   "access": false,
+   "person": {
+    "color": null,
+    "id": 9,
+    "language": "en",
+    "name": "Lena",
+    "role": "CHILD",
+    "theme": "daely"
+   },
+   "renew": true,
+   "valid": true
+  },
+  "caller": "home Lena",
+  "headers": {
+   "Authorization": "Bearer tok-Lena"
+  },
+  "path": "/api/session?app=nope",
+  "status": 200
+ },
+ {
+  "body": {
+   "person": {
+    "color": null,
+    "id": 9,
+    "language": "en",
+    "name": "Lena",
+    "role": "CHILD",
+    "theme": "daely"
+   },
+   "renew": true,
+   "valid": true
+  },
+  "caller": "home Lena",
+  "headers": {
+   "Authorization": "Bearer tok-Lena"
+  },
+  "path": "/api/session?app=",
+  "status": 200
+ },
+ {
+  "body": [
+   {
+    "color": null,
+    "id": 2,
+    "language": "de",
+    "name": "anna",
+    "role": "CHILD",
+    "theme": "aurora"
+   },
+   {
+    "color": null,
+    "id": 9,
+    "language": "en",
+    "name": "Lena",
+    "role": "CHILD",
+    "theme": "daely"
+   },
+   {
+    "color": "#f59e0b",
+    "id": 5,
+    "language": "de",
+    "name": "Mama",
+    "role": "PARENT",
+    "theme": "aurora"
+   }
+  ],
+  "caller": "home Lena",
+  "headers": {
+   "Authorization": "Bearer tok-Lena"
+  },
+  "path": "/api/apps/budget/people",
+  "status": 200
+ },
+ {
+  "body": null,
+  "caller": "home Lena",
+  "headers": {
+   "Authorization": "Bearer tok-Lena"
+  },
+  "path": "/api/apps/nope/people",
+  "status": 404
+ },
+ {
+  "body": [
+   {
+    "color": null,
+    "id": 2,
+    "language": "de",
+    "name": "anna",
+    "role": "CHILD",
+    "theme": "aurora"
+   },
+   {
+    "color": null,
+    "id": 9,
+    "language": "en",
+    "name": "Lena",
+    "role": "CHILD",
+    "theme": "daely"
+   },
+   {
+    "color": "#f59e0b",
+    "id": 5,
+    "language": "de",
+    "name": "Mama",
+    "role": "PARENT",
+    "theme": "aurora"
+   }
+  ],
+  "caller": "home Lena",
+  "headers": {
+   "Authorization": "Bearer tok-Lena"
+  },
+  "path": "/api/apps/bud%67et/people",
+  "status": 200
+ },
+ {
+  "body": null,
+  "caller": "home Lena",
+  "headers": {
+   "Authorization": "Bearer tok-Lena"
+  },
+  "path": "/api/apps/budget/people/",
+  "status": 404
+ },
+ {
+  "body": null,
+  "caller": "home Lena",
+  "headers": {
+   "Authorization": "Bearer tok-Lena"
+  },
+  "path": "/api/elsewhere",
+  "status": 404
+ },
+ {
+  "body": {
+   "person": {
+    "color": null,
+    "id": 3,
+    "language": "de",
+    "name": "Max",
+    "role": "CHILD",
+    "theme": "aurora"
+   },
+   "renew": false,
+   "valid": true
+  },
+  "caller": "home Max",
+  "headers": {
+   "Authorization": "Bearer tok-Max"
+  },
+  "path": "/api/session",
+  "status": 200
+ },
+ {
+  "body": {
+   "access": false,
+   "person": {
+    "color": null,
+    "id": 3,
+    "language": "de",
+    "name": "Max",
+    "role": "CHILD",
+    "theme": "aurora"
+   },
+   "renew": false,
+   "valid": true
+  },
+  "caller": "home Max",
+  "headers": {
+   "Authorization": "Bearer tok-Max"
+  },
+  "path": "/api/session?app=budget",
+  "status": 200
+ },
+ {
+  "body": {
+   "access": false,
+   "person": {
+    "color": null,
+    "id": 3,
+    "language": "de",
+    "name": "Max",
+    "role": "CHILD",
+    "theme": "aurora"
+   },
+   "renew": false,
+   "valid": true
+  },
+  "caller": "home Max",
+  "headers": {
+   "Authorization": "Bearer tok-Max"
+  },
+  "path": "/api/session?app=nope",
+  "status": 200
+ },
+ {
+  "body": {
+   "person": {
+    "color": null,
+    "id": 3,
+    "language": "de",
+    "name": "Max",
+    "role": "CHILD",
+    "theme": "aurora"
+   },
+   "renew": false,
+   "valid": true
+  },
+  "caller": "home Max",
+  "headers": {
+   "Authorization": "Bearer tok-Max"
+  },
+  "path": "/api/session?app=",
+  "status": 200
+ },
+ {
+  "body": null,
+  "caller": "home Max",
+  "headers": {
+   "Authorization": "Bearer tok-Max"
+  },
+  "path": "/api/apps/budget/people",
+  "status": 403
+ },
+ {
+  "body": null,
+  "caller": "home Max",
+  "headers": {
+   "Authorization": "Bearer tok-Max"
+  },
+  "path": "/api/apps/nope/people",
+  "status": 404
+ },
+ {
+  "body": null,
+  "caller": "home Max",
+  "headers": {
+   "Authorization": "Bearer tok-Max"
+  },
+  "path": "/api/apps/bud%67et/people",
+  "status": 403
+ },
+ {
+  "body": null,
+  "caller": "home Max",
+  "headers": {
+   "Authorization": "Bearer tok-Max"
+  },
+  "path": "/api/apps/budget/people/",
+  "status": 404
+ },
+ {
+  "body": null,
+  "caller": "home Max",
+  "headers": {
+   "Authorization": "Bearer tok-Max"
+  },
+  "path": "/api/elsewhere",
+  "status": 404
+ },
+ {
+  "body": {
+   "person": null,
+   "valid": false
+  },
+  "caller": "home made-up",
+  "headers": {
+   "Authorization": "Bearer made-up"
+  },
+  "path": "/api/session",
+  "status": 200
+ },
+ {
+  "body": {
+   "person": null,
+   "valid": false
+  },
+  "caller": "home made-up",
+  "headers": {
+   "Authorization": "Bearer made-up"
+  },
+  "path": "/api/session?app=budget",
+  "status": 200
+ },
+ {
+  "body": {
+   "person": null,
+   "valid": false
+  },
+  "caller": "home made-up",
+  "headers": {
+   "Authorization": "Bearer made-up"
+  },
+  "path": "/api/session?app=nope",
+  "status": 200
+ },
+ {
+  "body": {
+   "person": null,
+   "valid": false
+  },
+  "caller": "home made-up",
+  "headers": {
+   "Authorization": "Bearer made-up"
+  },
+  "path": "/api/session?app=",
+  "status": 200
+ },
+ {
+  "body": null,
+  "caller": "home made-up",
+  "headers": {
+   "Authorization": "Bearer made-up"
+  },
+  "path": "/api/apps/budget/people",
+  "status": 401
+ },
+ {
+  "body": null,
+  "caller": "home made-up",
+  "headers": {
+   "Authorization": "Bearer made-up"
+  },
+  "path": "/api/apps/nope/people",
+  "status": 401
+ },
+ {
+  "body": null,
+  "caller": "home made-up",
+  "headers": {
+   "Authorization": "Bearer made-up"
+  },
+  "path": "/api/apps/bud%67et/people",
+  "status": 401
+ },
+ {
+  "body": null,
+  "caller": "home made-up",
+  "headers": {
+   "Authorization": "Bearer made-up"
+  },
+  "path": "/api/apps/budget/people/",
+  "status": 404
+ },
+ {
+  "body": null,
+  "caller": "home made-up",
+  "headers": {
+   "Authorization": "Bearer made-up"
+  },
+  "path": "/api/elsewhere",
+  "status": 404
+ },
+ {
+  "body": {
+   "person": {
+    "color": "#f59e0b",
+    "id": 5,
+    "language": "de",
+    "name": "Mama",
+    "role": "PARENT",
+    "theme": "aurora"
+   },
+   "renew": false,
+   "valid": true
+  },
+  "caller": "home lowercase bearer",
+  "headers": {
+   "Authorization": "bearer tok-Mama"
+  },
+  "path": "/api/session",
+  "status": 200
+ },
+ {
+  "body": {
+   "access": true,
+   "person": {
+    "color": "#f59e0b",
+    "id": 5,
+    "language": "de",
+    "name": "Mama",
+    "role": "PARENT",
+    "theme": "aurora"
+   },
+   "renew": false,
+   "valid": true
+  },
+  "caller": "home lowercase bearer",
+  "headers": {
+   "Authorization": "bearer tok-Mama"
+  },
+  "path": "/api/session?app=budget",
+  "status": 200
+ },
+ {
+  "body": {
+   "access": false,
+   "person": {
+    "color": "#f59e0b",
+    "id": 5,
+    "language": "de",
+    "name": "Mama",
+    "role": "PARENT",
+    "theme": "aurora"
+   },
+   "renew": false,
+   "valid": true
+  },
+  "caller": "home lowercase bearer",
+  "headers": {
+   "Authorization": "bearer tok-Mama"
+  },
+  "path": "/api/session?app=nope",
+  "status": 200
+ },
+ {
+  "body": {
+   "person": {
+    "color": "#f59e0b",
+    "id": 5,
+    "language": "de",
+    "name": "Mama",
+    "role": "PARENT",
+    "theme": "aurora"
+   },
+   "renew": false,
+   "valid": true
+  },
+  "caller": "home lowercase bearer",
+  "headers": {
+   "Authorization": "bearer tok-Mama"
+  },
+  "path": "/api/session?app=",
+  "status": 200
+ },
+ {
+  "body": [
+   {
+    "color": null,
+    "id": 2,
+    "language": "de",
+    "name": "anna",
+    "role": "CHILD",
+    "theme": "aurora"
+   },
+   {
+    "color": null,
+    "id": 9,
+    "language": "en",
+    "name": "Lena",
+    "role": "CHILD",
+    "theme": "daely"
+   },
+   {
+    "color": "#f59e0b",
+    "id": 5,
+    "language": "de",
+    "name": "Mama",
+    "role": "PARENT",
+    "theme": "aurora"
+   }
+  ],
+  "caller": "home lowercase bearer",
+  "headers": {
+   "Authorization": "bearer tok-Mama"
+  },
+  "path": "/api/apps/budget/people",
+  "status": 200
+ },
+ {
+  "body": null,
+  "caller": "home lowercase bearer",
+  "headers": {
+   "Authorization": "bearer tok-Mama"
+  },
+  "path": "/api/apps/nope/people",
+  "status": 404
+ },
+ {
+  "body": [
+   {
+    "color": null,
+    "id": 2,
+    "language": "de",
+    "name": "anna",
+    "role": "CHILD",
+    "theme": "aurora"
+   },
+   {
+    "color": null,
+    "id": 9,
+    "language": "en",
+    "name": "Lena",
+    "role": "CHILD",
+    "theme": "daely"
+   },
+   {
+    "color": "#f59e0b",
+    "id": 5,
+    "language": "de",
+    "name": "Mama",
+    "role": "PARENT",
+    "theme": "aurora"
+   }
+  ],
+  "caller": "home lowercase bearer",
+  "headers": {
+   "Authorization": "bearer tok-Mama"
+  },
+  "path": "/api/apps/bud%67et/people",
+  "status": 200
+ },
+ {
+  "body": null,
+  "caller": "home lowercase bearer",
+  "headers": {
+   "Authorization": "bearer tok-Mama"
+  },
+  "path": "/api/apps/budget/people/",
+  "status": 404
+ },
+ {
+  "body": null,
+  "caller": "home lowercase bearer",
+  "headers": {
+   "Authorization": "bearer tok-Mama"
+  },
+  "path": "/api/elsewhere",
+  "status": 404
+ },
+ {
+  "body": {
+   "person": null,
+   "valid": false
+  },
+  "caller": "home basic scheme",
+  "headers": {
+   "Authorization": "Basic tok-Mama"
+  },
+  "path": "/api/session",
+  "status": 200
+ },
+ {
+  "body": {
+   "person": null,
+   "valid": false
+  },
+  "caller": "home basic scheme",
+  "headers": {
+   "Authorization": "Basic tok-Mama"
+  },
+  "path": "/api/session?app=budget",
+  "status": 200
+ },
+ {
+  "body": {
+   "person": null,
+   "valid": false
+  },
+  "caller": "home basic scheme",
+  "headers": {
+   "Authorization": "Basic tok-Mama"
+  },
+  "path": "/api/session?app=nope",
+  "status": 200
+ },
+ {
+  "body": {
+   "person": null,
+   "valid": false
+  },
+  "caller": "home basic scheme",
+  "headers": {
+   "Authorization": "Basic tok-Mama"
+  },
+  "path": "/api/session?app=",
+  "status": 200
+ },
+ {
+  "body": null,
+  "caller": "home basic scheme",
+  "headers": {
+   "Authorization": "Basic tok-Mama"
+  },
+  "path": "/api/apps/budget/people",
+  "status": 401
+ },
+ {
+  "body": null,
+  "caller": "home basic scheme",
+  "headers": {
+   "Authorization": "Basic tok-Mama"
+  },
+  "path": "/api/apps/nope/people",
+  "status": 401
+ },
+ {
+  "body": null,
+  "caller": "home basic scheme",
+  "headers": {
+   "Authorization": "Basic tok-Mama"
+  },
+  "path": "/api/apps/bud%67et/people",
+  "status": 401
+ },
+ {
+  "body": null,
+  "caller": "home basic scheme",
+  "headers": {
+   "Authorization": "Basic tok-Mama"
+  },
+  "path": "/api/apps/budget/people/",
+  "status": 404
+ },
+ {
+  "body": null,
+  "caller": "home basic scheme",
+  "headers": {
+   "Authorization": "Basic tok-Mama"
+  },
+  "path": "/api/elsewhere",
+  "status": 404
+ },
+ {
+  "body": {
+   "person": null,
+   "valid": false
+  },
+  "caller": "home empty bearer",
+  "headers": {
+   "Authorization": "Bearer "
+  },
+  "path": "/api/session",
+  "status": 200
+ },
+ {
+  "body": {
+   "person": null,
+   "valid": false
+  },
+  "caller": "home empty bearer",
+  "headers": {
+   "Authorization": "Bearer "
+  },
+  "path": "/api/session?app=budget",
+  "status": 200
+ },
+ {
+  "body": {
+   "person": null,
+   "valid": false
+  },
+  "caller": "home empty bearer",
+  "headers": {
+   "Authorization": "Bearer "
+  },
+  "path": "/api/session?app=nope",
+  "status": 200
+ },
+ {
+  "body": {
+   "person": null,
+   "valid": false
+  },
+  "caller": "home empty bearer",
+  "headers": {
+   "Authorization": "Bearer "
+  },
+  "path": "/api/session?app=",
+  "status": 200
+ },
+ {
+  "body": null,
+  "caller": "home empty bearer",
+  "headers": {
+   "Authorization": "Bearer "
+  },
+  "path": "/api/apps/budget/people",
+  "status": 401
+ },
+ {
+  "body": null,
+  "caller": "home empty bearer",
+  "headers": {
+   "Authorization": "Bearer "
+  },
+  "path": "/api/apps/nope/people",
+  "status": 401
+ },
+ {
+  "body": null,
+  "caller": "home empty bearer",
+  "headers": {
+   "Authorization": "Bearer "
+  },
+  "path": "/api/apps/bud%67et/people",
+  "status": 401
+ },
+ {
+  "body": null,
+  "caller": "home empty bearer",
+  "headers": {
+   "Authorization": "Bearer "
+  },
+  "path": "/api/apps/budget/people/",
+  "status": 404
+ },
+ {
+  "body": null,
+  "caller": "home empty bearer",
+  "headers": {
+   "Authorization": "Bearer "
+  },
+  "path": "/api/elsewhere",
+  "status": 404
+ },
+ {
+  "body": {
+   "person": null,
+   "valid": false
+  },
+  "caller": "no headers",
+  "headers": {},
+  "path": "/api/session",
+  "status": 200
+ },
+ {
+  "body": {
+   "person": null,
+   "valid": false
+  },
+  "caller": "no headers",
+  "headers": {},
+  "path": "/api/session?app=budget",
+  "status": 200
+ },
+ {
+  "body": {
+   "person": null,
+   "valid": false
+  },
+  "caller": "no headers",
+  "headers": {},
+  "path": "/api/session?app=nope",
+  "status": 200
+ },
+ {
+  "body": {
+   "person": null,
+   "valid": false
+  },
+  "caller": "no headers",
+  "headers": {},
+  "path": "/api/session?app=",
+  "status": 200
+ },
+ {
+  "body": null,
+  "caller": "no headers",
+  "headers": {},
+  "path": "/api/apps/budget/people",
+  "status": 401
+ },
+ {
+  "body": null,
+  "caller": "no headers",
+  "headers": {},
+  "path": "/api/apps/nope/people",
+  "status": 401
+ },
+ {
+  "body": null,
+  "caller": "no headers",
+  "headers": {},
+  "path": "/api/apps/bud%67et/people",
+  "status": 401
+ },
+ {
+  "body": null,
+  "caller": "no headers",
+  "headers": {},
+  "path": "/api/apps/budget/people/",
+  "status": 404
+ },
+ {
+  "body": null,
+  "caller": "no headers",
+  "headers": {},
+  "path": "/api/elsewhere",
+  "status": 404
+ },
+ {
+  "body": {
+   "person": {
+    "color": "#f59e0b",
+    "id": 5,
+    "language": "de",
+    "name": "Mama",
+    "role": "PARENT",
+    "theme": "aurora"
+   },
+   "renew": false,
+   "valid": true
+  },
+  "caller": "outside Mama",
+  "headers": {
+   "Cf-Access-Jwt-Assertion": "cf-Mama",
+   "Cf-Connecting-Ip": "203.0.113.7"
+  },
+  "path": "/api/session",
+  "status": 200
+ },
+ {
+  "body": {
+   "access": true,
+   "person": {
+    "color": "#f59e0b",
+    "id": 5,
+    "language": "de",
+    "name": "Mama",
+    "role": "PARENT",
+    "theme": "aurora"
+   },
+   "renew": false,
+   "valid": true
+  },
+  "caller": "outside Mama",
+  "headers": {
+   "Cf-Access-Jwt-Assertion": "cf-Mama",
+   "Cf-Connecting-Ip": "203.0.113.7"
+  },
+  "path": "/api/session?app=budget",
+  "status": 200
+ },
+ {
+  "body": {
+   "access": false,
+   "person": {
+    "color": "#f59e0b",
+    "id": 5,
+    "language": "de",
+    "name": "Mama",
+    "role": "PARENT",
+    "theme": "aurora"
+   },
+   "renew": false,
+   "valid": true
+  },
+  "caller": "outside Mama",
+  "headers": {
+   "Cf-Access-Jwt-Assertion": "cf-Mama",
+   "Cf-Connecting-Ip": "203.0.113.7"
+  },
+  "path": "/api/session?app=nope",
+  "status": 200
+ },
+ {
+  "body": {
+   "person": {
+    "color": "#f59e0b",
+    "id": 5,
+    "language": "de",
+    "name": "Mama",
+    "role": "PARENT",
+    "theme": "aurora"
+   },
+   "renew": false,
+   "valid": true
+  },
+  "caller": "outside Mama",
+  "headers": {
+   "Cf-Access-Jwt-Assertion": "cf-Mama",
+   "Cf-Connecting-Ip": "203.0.113.7"
+  },
+  "path": "/api/session?app=",
+  "status": 200
+ },
+ {
+  "body": [
+   {
+    "color": null,
+    "id": 2,
+    "language": "de",
+    "name": "anna",
+    "role": "CHILD",
+    "theme": "aurora"
+   },
+   {
+    "color": null,
+    "id": 9,
+    "language": "en",
+    "name": "Lena",
+    "role": "CHILD",
+    "theme": "daely"
+   },
+   {
+    "color": "#f59e0b",
+    "id": 5,
+    "language": "de",
+    "name": "Mama",
+    "role": "PARENT",
+    "theme": "aurora"
+   }
+  ],
+  "caller": "outside Mama",
+  "headers": {
+   "Cf-Access-Jwt-Assertion": "cf-Mama",
+   "Cf-Connecting-Ip": "203.0.113.7"
+  },
+  "path": "/api/apps/budget/people",
+  "status": 200
+ },
+ {
+  "body": null,
+  "caller": "outside Mama",
+  "headers": {
+   "Cf-Access-Jwt-Assertion": "cf-Mama",
+   "Cf-Connecting-Ip": "203.0.113.7"
+  },
+  "path": "/api/apps/nope/people",
+  "status": 404
+ },
+ {
+  "body": [
+   {
+    "color": null,
+    "id": 2,
+    "language": "de",
+    "name": "anna",
+    "role": "CHILD",
+    "theme": "aurora"
+   },
+   {
+    "color": null,
+    "id": 9,
+    "language": "en",
+    "name": "Lena",
+    "role": "CHILD",
+    "theme": "daely"
+   },
+   {
+    "color": "#f59e0b",
+    "id": 5,
+    "language": "de",
+    "name": "Mama",
+    "role": "PARENT",
+    "theme": "aurora"
+   }
+  ],
+  "caller": "outside Mama",
+  "headers": {
+   "Cf-Access-Jwt-Assertion": "cf-Mama",
+   "Cf-Connecting-Ip": "203.0.113.7"
+  },
+  "path": "/api/apps/bud%67et/people",
+  "status": 200
+ },
+ {
+  "body": null,
+  "caller": "outside Mama",
+  "headers": {
+   "Cf-Access-Jwt-Assertion": "cf-Mama",
+   "Cf-Connecting-Ip": "203.0.113.7"
+  },
+  "path": "/api/apps/budget/people/",
+  "status": 404
+ },
+ {
+  "body": null,
+  "caller": "outside Mama",
+  "headers": {
+   "Cf-Access-Jwt-Assertion": "cf-Mama",
+   "Cf-Connecting-Ip": "203.0.113.7"
+  },
+  "path": "/api/elsewhere",
+  "status": 404
+ },
+ {
+  "body": {
+   "person": {
+    "color": null,
+    "id": 9,
+    "language": "en",
+    "name": "Lena",
+    "role": "CHILD",
+    "theme": "daely"
+   },
+   "renew": false,
+   "valid": true
+  },
+  "caller": "outside Lena",
+  "headers": {
+   "Cf-Access-Jwt-Assertion": "cf-Lena",
+   "Cf-Connecting-Ip": "203.0.113.7"
+  },
+  "path": "/api/session",
+  "status": 200
+ },
+ {
+  "body": {
+   "access": true,
+   "person": {
+    "color": null,
+    "id": 9,
+    "language": "en",
+    "name": "Lena",
+    "role": "CHILD",
+    "theme": "daely"
+   },
+   "renew": false,
+   "valid": true
+  },
+  "caller": "outside Lena",
+  "headers": {
+   "Cf-Access-Jwt-Assertion": "cf-Lena",
+   "Cf-Connecting-Ip": "203.0.113.7"
+  },
+  "path": "/api/session?app=budget",
+  "status": 200
+ },
+ {
+  "body": {
+   "access": false,
+   "person": {
+    "color": null,
+    "id": 9,
+    "language": "en",
+    "name": "Lena",
+    "role": "CHILD",
+    "theme": "daely"
+   },
+   "renew": false,
+   "valid": true
+  },
+  "caller": "outside Lena",
+  "headers": {
+   "Cf-Access-Jwt-Assertion": "cf-Lena",
+   "Cf-Connecting-Ip": "203.0.113.7"
+  },
+  "path": "/api/session?app=nope",
+  "status": 200
+ },
+ {
+  "body": {
+   "person": {
+    "color": null,
+    "id": 9,
+    "language": "en",
+    "name": "Lena",
+    "role": "CHILD",
+    "theme": "daely"
+   },
+   "renew": false,
+   "valid": true
+  },
+  "caller": "outside Lena",
+  "headers": {
+   "Cf-Access-Jwt-Assertion": "cf-Lena",
+   "Cf-Connecting-Ip": "203.0.113.7"
+  },
+  "path": "/api/session?app=",
+  "status": 200
+ },
+ {
+  "body": [
+   {
+    "color": null,
+    "id": 2,
+    "language": "de",
+    "name": "anna",
+    "role": "CHILD",
+    "theme": "aurora"
+   },
+   {
+    "color": null,
+    "id": 9,
+    "language": "en",
+    "name": "Lena",
+    "role": "CHILD",
+    "theme": "daely"
+   },
+   {
+    "color": "#f59e0b",
+    "id": 5,
+    "language": "de",
+    "name": "Mama",
+    "role": "PARENT",
+    "theme": "aurora"
+   }
+  ],
+  "caller": "outside Lena",
+  "headers": {
+   "Cf-Access-Jwt-Assertion": "cf-Lena",
+   "Cf-Connecting-Ip": "203.0.113.7"
+  },
+  "path": "/api/apps/budget/people",
+  "status": 200
+ },
+ {
+  "body": null,
+  "caller": "outside Lena",
+  "headers": {
+   "Cf-Access-Jwt-Assertion": "cf-Lena",
+   "Cf-Connecting-Ip": "203.0.113.7"
+  },
+  "path": "/api/apps/nope/people",
+  "status": 404
+ },
+ {
+  "body": [
+   {
+    "color": null,
+    "id": 2,
+    "language": "de",
+    "name": "anna",
+    "role": "CHILD",
+    "theme": "aurora"
+   },
+   {
+    "color": null,
+    "id": 9,
+    "language": "en",
+    "name": "Lena",
+    "role": "CHILD",
+    "theme": "daely"
+   },
+   {
+    "color": "#f59e0b",
+    "id": 5,
+    "language": "de",
+    "name": "Mama",
+    "role": "PARENT",
+    "theme": "aurora"
+   }
+  ],
+  "caller": "outside Lena",
+  "headers": {
+   "Cf-Access-Jwt-Assertion": "cf-Lena",
+   "Cf-Connecting-Ip": "203.0.113.7"
+  },
+  "path": "/api/apps/bud%67et/people",
+  "status": 200
+ },
+ {
+  "body": null,
+  "caller": "outside Lena",
+  "headers": {
+   "Cf-Access-Jwt-Assertion": "cf-Lena",
+   "Cf-Connecting-Ip": "203.0.113.7"
+  },
+  "path": "/api/apps/budget/people/",
+  "status": 404
+ },
+ {
+  "body": null,
+  "caller": "outside Lena",
+  "headers": {
+   "Cf-Access-Jwt-Assertion": "cf-Lena",
+   "Cf-Connecting-Ip": "203.0.113.7"
+  },
+  "path": "/api/elsewhere",
+  "status": 404
+ },
+ {
+  "body": {
+   "person": {
+    "color": null,
+    "id": 3,
+    "language": "de",
+    "name": "Max",
+    "role": "CHILD",
+    "theme": "aurora"
+   },
+   "renew": false,
+   "valid": true
+  },
+  "caller": "outside Max",
+  "headers": {
+   "Cf-Access-Jwt-Assertion": "cf-Max",
+   "Cf-Connecting-Ip": "203.0.113.7"
+  },
+  "path": "/api/session",
+  "status": 200
+ },
+ {
+  "body": {
+   "access": false,
+   "person": {
+    "color": null,
+    "id": 3,
+    "language": "de",
+    "name": "Max",
+    "role": "CHILD",
+    "theme": "aurora"
+   },
+   "renew": false,
+   "valid": true
+  },
+  "caller": "outside Max",
+  "headers": {
+   "Cf-Access-Jwt-Assertion": "cf-Max",
+   "Cf-Connecting-Ip": "203.0.113.7"
+  },
+  "path": "/api/session?app=budget",
+  "status": 200
+ },
+ {
+  "body": {
+   "access": false,
+   "person": {
+    "color": null,
+    "id": 3,
+    "language": "de",
+    "name": "Max",
+    "role": "CHILD",
+    "theme": "aurora"
+   },
+   "renew": false,
+   "valid": true
+  },
+  "caller": "outside Max",
+  "headers": {
+   "Cf-Access-Jwt-Assertion": "cf-Max",
+   "Cf-Connecting-Ip": "203.0.113.7"
+  },
+  "path": "/api/session?app=nope",
+  "status": 200
+ },
+ {
+  "body": {
+   "person": {
+    "color": null,
+    "id": 3,
+    "language": "de",
+    "name": "Max",
+    "role": "CHILD",
+    "theme": "aurora"
+   },
+   "renew": false,
+   "valid": true
+  },
+  "caller": "outside Max",
+  "headers": {
+   "Cf-Access-Jwt-Assertion": "cf-Max",
+   "Cf-Connecting-Ip": "203.0.113.7"
+  },
+  "path": "/api/session?app=",
+  "status": 200
+ },
+ {
+  "body": null,
+  "caller": "outside Max",
+  "headers": {
+   "Cf-Access-Jwt-Assertion": "cf-Max",
+   "Cf-Connecting-Ip": "203.0.113.7"
+  },
+  "path": "/api/apps/budget/people",
+  "status": 403
+ },
+ {
+  "body": null,
+  "caller": "outside Max",
+  "headers": {
+   "Cf-Access-Jwt-Assertion": "cf-Max",
+   "Cf-Connecting-Ip": "203.0.113.7"
+  },
+  "path": "/api/apps/nope/people",
+  "status": 404
+ },
+ {
+  "body": null,
+  "caller": "outside Max",
+  "headers": {
+   "Cf-Access-Jwt-Assertion": "cf-Max",
+   "Cf-Connecting-Ip": "203.0.113.7"
+  },
+  "path": "/api/apps/bud%67et/people",
+  "status": 403
+ },
+ {
+  "body": null,
+  "caller": "outside Max",
+  "headers": {
+   "Cf-Access-Jwt-Assertion": "cf-Max",
+   "Cf-Connecting-Ip": "203.0.113.7"
+  },
+  "path": "/api/apps/budget/people/",
+  "status": 404
+ },
+ {
+  "body": null,
+  "caller": "outside Max",
+  "headers": {
+   "Cf-Access-Jwt-Assertion": "cf-Max",
+   "Cf-Connecting-Ip": "203.0.113.7"
+  },
+  "path": "/api/elsewhere",
+  "status": 404
+ },
+ {
+  "body": {
+   "person": null,
+   "valid": false
+  },
+  "caller": "outside hub token",
+  "headers": {
+   "Cf-Access-Jwt-Assertion": "tok-Mama",
+   "Cf-Connecting-Ip": "203.0.113.7"
+  },
+  "path": "/api/session",
+  "status": 200
+ },
+ {
+  "body": {
+   "person": null,
+   "valid": false
+  },
+  "caller": "outside hub token",
+  "headers": {
+   "Cf-Access-Jwt-Assertion": "tok-Mama",
+   "Cf-Connecting-Ip": "203.0.113.7"
+  },
+  "path": "/api/session?app=budget",
+  "status": 200
+ },
+ {
+  "body": {
+   "person": null,
+   "valid": false
+  },
+  "caller": "outside hub token",
+  "headers": {
+   "Cf-Access-Jwt-Assertion": "tok-Mama",
+   "Cf-Connecting-Ip": "203.0.113.7"
+  },
+  "path": "/api/session?app=nope",
+  "status": 200
+ },
+ {
+  "body": {
+   "person": null,
+   "valid": false
+  },
+  "caller": "outside hub token",
+  "headers": {
+   "Cf-Access-Jwt-Assertion": "tok-Mama",
+   "Cf-Connecting-Ip": "203.0.113.7"
+  },
+  "path": "/api/session?app=",
+  "status": 200
+ },
+ {
+  "body": null,
+  "caller": "outside hub token",
+  "headers": {
+   "Cf-Access-Jwt-Assertion": "tok-Mama",
+   "Cf-Connecting-Ip": "203.0.113.7"
+  },
+  "path": "/api/apps/budget/people",
+  "status": 401
+ },
+ {
+  "body": null,
+  "caller": "outside hub token",
+  "headers": {
+   "Cf-Access-Jwt-Assertion": "tok-Mama",
+   "Cf-Connecting-Ip": "203.0.113.7"
+  },
+  "path": "/api/apps/nope/people",
+  "status": 401
+ },
+ {
+  "body": null,
+  "caller": "outside hub token",
+  "headers": {
+   "Cf-Access-Jwt-Assertion": "tok-Mama",
+   "Cf-Connecting-Ip": "203.0.113.7"
+  },
+  "path": "/api/apps/bud%67et/people",
+  "status": 401
+ },
+ {
+  "body": null,
+  "caller": "outside hub token",
+  "headers": {
+   "Cf-Access-Jwt-Assertion": "tok-Mama",
+   "Cf-Connecting-Ip": "203.0.113.7"
+  },
+  "path": "/api/apps/budget/people/",
+  "status": 404
+ },
+ {
+  "body": null,
+  "caller": "outside hub token",
+  "headers": {
+   "Cf-Access-Jwt-Assertion": "tok-Mama",
+   "Cf-Connecting-Ip": "203.0.113.7"
+  },
+  "path": "/api/elsewhere",
+  "status": 404
+ },
+ {
+  "body": {
+   "person": null,
+   "valid": false
+  },
+  "caller": "outside made-up",
+  "headers": {
+   "Cf-Access-Jwt-Assertion": "made-up",
+   "Cf-Connecting-Ip": "203.0.113.7"
+  },
+  "path": "/api/session",
+  "status": 200
+ },
+ {
+  "body": {
+   "person": null,
+   "valid": false
+  },
+  "caller": "outside made-up",
+  "headers": {
+   "Cf-Access-Jwt-Assertion": "made-up",
+   "Cf-Connecting-Ip": "203.0.113.7"
+  },
+  "path": "/api/session?app=budget",
+  "status": 200
+ },
+ {
+  "body": {
+   "person": null,
+   "valid": false
+  },
+  "caller": "outside made-up",
+  "headers": {
+   "Cf-Access-Jwt-Assertion": "made-up",
+   "Cf-Connecting-Ip": "203.0.113.7"
+  },
+  "path": "/api/session?app=nope",
+  "status": 200
+ },
+ {
+  "body": {
+   "person": null,
+   "valid": false
+  },
+  "caller": "outside made-up",
+  "headers": {
+   "Cf-Access-Jwt-Assertion": "made-up",
+   "Cf-Connecting-Ip": "203.0.113.7"
+  },
+  "path": "/api/session?app=",
+  "status": 200
+ },
+ {
+  "body": null,
+  "caller": "outside made-up",
+  "headers": {
+   "Cf-Access-Jwt-Assertion": "made-up",
+   "Cf-Connecting-Ip": "203.0.113.7"
+  },
+  "path": "/api/apps/budget/people",
+  "status": 401
+ },
+ {
+  "body": null,
+  "caller": "outside made-up",
+  "headers": {
+   "Cf-Access-Jwt-Assertion": "made-up",
+   "Cf-Connecting-Ip": "203.0.113.7"
+  },
+  "path": "/api/apps/nope/people",
+  "status": 401
+ },
+ {
+  "body": null,
+  "caller": "outside made-up",
+  "headers": {
+   "Cf-Access-Jwt-Assertion": "made-up",
+   "Cf-Connecting-Ip": "203.0.113.7"
+  },
+  "path": "/api/apps/bud%67et/people",
+  "status": 401
+ },
+ {
+  "body": null,
+  "caller": "outside made-up",
+  "headers": {
+   "Cf-Access-Jwt-Assertion": "made-up",
+   "Cf-Connecting-Ip": "203.0.113.7"
+  },
+  "path": "/api/apps/budget/people/",
+  "status": 404
+ },
+ {
+  "body": null,
+  "caller": "outside made-up",
+  "headers": {
+   "Cf-Access-Jwt-Assertion": "made-up",
+   "Cf-Connecting-Ip": "203.0.113.7"
+  },
+  "path": "/api/elsewhere",
+  "status": 404
+ },
+ {
+  "body": {
+   "person": null,
+   "valid": false
+  },
+  "caller": "outside bearer only",
+  "headers": {
+   "Authorization": "Bearer tok-Mama",
+   "Cf-Connecting-Ip": "203.0.113.7"
+  },
+  "path": "/api/session",
+  "status": 200
+ },
+ {
+  "body": {
+   "person": null,
+   "valid": false
+  },
+  "caller": "outside bearer only",
+  "headers": {
+   "Authorization": "Bearer tok-Mama",
+   "Cf-Connecting-Ip": "203.0.113.7"
+  },
+  "path": "/api/session?app=budget",
+  "status": 200
+ },
+ {
+  "body": {
+   "person": null,
+   "valid": false
+  },
+  "caller": "outside bearer only",
+  "headers": {
+   "Authorization": "Bearer tok-Mama",
+   "Cf-Connecting-Ip": "203.0.113.7"
+  },
+  "path": "/api/session?app=nope",
+  "status": 200
+ },
+ {
+  "body": {
+   "person": null,
+   "valid": false
+  },
+  "caller": "outside bearer only",
+  "headers": {
+   "Authorization": "Bearer tok-Mama",
+   "Cf-Connecting-Ip": "203.0.113.7"
+  },
+  "path": "/api/session?app=",
+  "status": 200
+ },
+ {
+  "body": null,
+  "caller": "outside bearer only",
+  "headers": {
+   "Authorization": "Bearer tok-Mama",
+   "Cf-Connecting-Ip": "203.0.113.7"
+  },
+  "path": "/api/apps/budget/people",
+  "status": 401
+ },
+ {
+  "body": null,
+  "caller": "outside bearer only",
+  "headers": {
+   "Authorization": "Bearer tok-Mama",
+   "Cf-Connecting-Ip": "203.0.113.7"
+  },
+  "path": "/api/apps/nope/people",
+  "status": 401
+ },
+ {
+  "body": null,
+  "caller": "outside bearer only",
+  "headers": {
+   "Authorization": "Bearer tok-Mama",
+   "Cf-Connecting-Ip": "203.0.113.7"
+  },
+  "path": "/api/apps/bud%67et/people",
+  "status": 401
+ },
+ {
+  "body": null,
+  "caller": "outside bearer only",
+  "headers": {
+   "Authorization": "Bearer tok-Mama",
+   "Cf-Connecting-Ip": "203.0.113.7"
+  },
+  "path": "/api/apps/budget/people/",
+  "status": 404
+ },
+ {
+  "body": null,
+  "caller": "outside bearer only",
+  "headers": {
+   "Authorization": "Bearer tok-Mama",
+   "Cf-Connecting-Ip": "203.0.113.7"
+  },
+  "path": "/api/elsewhere",
+  "status": 404
+ }
+]

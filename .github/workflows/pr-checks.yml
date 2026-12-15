@@ -22,6 +22,33 @@ jobs:
       # The tests run the API in-process against a temporary SQLite database (see tests/conftest.py)
       - run: pytest
 
+  # The shared Go module (go/): vet and tests run in the dev image, the same one scripts/go-dev.sh builds locally
+  # (built with the GitHub Actions cache: a cold build takes about 15 minutes)
+  go:
+    name: Go module
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.14'
+      # The Go fake hub's golden answers come from the Python fake: regenerating them must change nothing
+      - run: PYTHONPATH=client python go/hub/fakehub/testdata/dump_python_fake.py
+      - run: git diff --exit-code go/hub/fakehub/testdata
+      - uses: docker/setup-buildx-action@v4
+      - uses: docker/build-push-action@v7
+        with:
+          context: go
+          file: go/dev.Dockerfile
+          tags: family-hub-go-dev
+          load: true
+          cache-from: type=gha,scope=go-dev
+          cache-to: type=gha,mode=max,scope=go-dev
+      - run: |
+          docker run --rm -v "$PWD":/src -w /src/go \
+            -e HOME=/tmp -e GOCACHE=/tmp/go-build -e GOMODCACHE=/tmp/go-mod -e GOFLAGS=-buildvcs=false \
+            family-hub-go-dev sh -c 'go vet ./... && go test ./... && CGO_ENABLED=0 go build ./hub/...'
+
   theme:
     name: Theme package contents
     runs-on: ubuntu-latest

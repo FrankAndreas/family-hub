@@ -123,6 +123,29 @@ updates:
       actions-non-major:
         update-types: ["minor", "patch"]
 
+  # Shared Go module
+  - package-ecosystem: "gomod"
+    directory: "/go"
+    schedule:
+      interval: "weekly"
+      day: "monday"
+    # Wait a few days after a release before proposing it
+    cooldown:
+      default-days: 3
+      semver-major-days: 7
+    labels:
+      - "dependencies"
+      - "go"
+    commit-message:
+      prefix: "chore(go)"
+      include: "scope"
+    assignees:
+      - "FrankAndreas"
+    groups:
+      # Minor and patch updates in one PR; majors still come one by one
+      go-non-major:
+        update-types: ["minor", "patch"]
+
   # Docker
   - package-ecosystem: "docker"
     directory: "/backend"
@@ -141,6 +164,21 @@ updates:
 
   - package-ecosystem: "docker"
     directory: "/frontend"
+    schedule:
+      interval: "weekly"
+    # Wait a few days after a release before proposing it
+    cooldown:
+      default-days: 3
+    labels:
+      - "dependencies"
+      - "docker"
+    groups:
+      # Minor and patch updates in one PR; majors still come one by one
+      docker-non-major:
+        update-types: ["minor", "patch"]
+
+  - package-ecosystem: "docker"
+    directory: "/go"
     schedule:
       interval: "weekly"
     # Wait a few days after a release before proposing it
