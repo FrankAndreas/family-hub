@@ -135,7 +135,7 @@ updates:
       semver-major-days: 7
     labels:
       - "dependencies"
-      - "go"
+      - "backend"
     commit-message:
       prefix: "chore(go)"
       include: "scope"
