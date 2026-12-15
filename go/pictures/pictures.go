@@ -41,8 +41,8 @@ static int pic_shrink(VipsImage *in, int edge, VipsImage **out) {
 	return vips_thumbnail_image(in, out, edge, "height", edge, "size", VIPS_SIZE_DOWN, NULL);
 }
 
-// 8-bit RGB without transparency (black shows through), whatever the picture was (CMYK, grey, 16 bits): what a JPEG
-// for browsers holds.
+// 8-bit RGB, whatever the picture was (CMYK, grey, 16 bits): what a JPEG for browsers holds. Transparency becomes
+// white, so black text on a transparent background stays readable.
 static int pic_rgb(VipsImage *in, VipsImage **out) {
 	VipsImage *srgb;
 	if (vips_colourspace(in, &srgb, VIPS_INTERPRETATION_sRGB, NULL))
@@ -51,7 +51,9 @@ static int pic_rgb(VipsImage *in, VipsImage **out) {
 		*out = srgb;
 		return 0;
 	}
-	int failed = vips_flatten(srgb, out, NULL);
+	VipsArrayDouble *white = vips_array_double_newv(1, 255.0);
+	int failed = vips_flatten(srgb, out, "background", white, NULL);
+	vips_area_unref(VIPS_AREA(white));
 	g_object_unref(srgb);
 	return failed;
 }
@@ -95,11 +97,11 @@ type Output string
 
 const (
 	OutputWebP Output = "webp"
-	// OutputJPEG has no transparency: it becomes black.
+	// OutputJPEG has no transparency: it becomes white.
 	OutputJPEG Output = "jpeg"
 )
 
-// Options are an app's choices. None has a default: set them all.
+// Options are an app's choices. None has a default: Process refuses options with one missing or out of range.
 type Options struct {
 	// Formats are what an upload may be; anything else is ErrUnreadable.
 	Formats []Format
@@ -110,6 +112,30 @@ type Options struct {
 	Output          Output
 	// Quality and ThumbQuality are the encoder's, 1 to 100.
 	Quality, ThumbQuality int
+}
+
+// check finds a mistake in the options: the app's, so never ErrUnreadable.
+func (o Options) check() error {
+	if len(o.Formats) == 0 {
+		return errors.New("pictures: no formats")
+	}
+	for _, f := range o.Formats {
+		switch f {
+		case JPEG, PNG, WebP, GIF, HEIC:
+		default:
+			return fmt.Errorf("pictures: unknown format %q", f)
+		}
+	}
+	if o.Output != OutputWebP && o.Output != OutputJPEG {
+		return fmt.Errorf("pictures: unknown output %q", o.Output)
+	}
+	if o.MaxPixels < 1 || o.Edge < 1 || o.ThumbEdge < 1 {
+		return fmt.Errorf("pictures: MaxPixels %d, Edge %d and ThumbEdge %d must be at least 1", o.MaxPixels, o.Edge, o.ThumbEdge)
+	}
+	if o.Quality < 1 || o.Quality > 100 || o.ThumbQuality < 1 || o.ThumbQuality > 100 {
+		return fmt.Errorf("pictures: Quality %d and ThumbQuality %d must be 1 to 100", o.Quality, o.ThumbQuality)
+	}
+	return nil
 }
 
 // Processed is the picture to store. Width and Height are Content's.
@@ -144,12 +170,13 @@ func Start() error { return startOnce() }
 // Process is the picture as stored: upright by its orientation, at most o.Edge on the long side, in o.Output without
 // metadata, with a thumbnail. Animated pictures keep their first frame. Colour profiles are dropped without
 // converting. Not a picture of o.Formats, a truncated one, or one of more than o.MaxPixels: ErrUnreadable.
+// Options that can't work are another error.
 //
 // One picture is processed at a time (the others wait their turn, or leave with ctx's error when it is cancelled): its
 // C copy and its decode are outside GOMEMLIMIT, and a full decode can take some hundred MB.
 func Process(ctx context.Context, data []byte, o Options) (Processed, error) {
-	if o.Output != OutputWebP && o.Output != OutputJPEG {
-		return Processed{}, fmt.Errorf("pictures: unknown output %q", o.Output)
+	if err := o.check(); err != nil {
+		return Processed{}, err
 	}
 	if len(data) == 0 {
 		return Processed{}, ErrUnreadable
