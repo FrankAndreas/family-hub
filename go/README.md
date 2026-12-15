@@ -61,7 +61,8 @@ if errors.Is(err, pictures.ErrUnreadable) {
 ```
 
 One picture is processed at a time, to keep memory low; a caller that waits leaves when `ctx` is cancelled. Check the
-upload's size in bytes before calling.
+upload's size in bytes before calling. In a JPEG, transparency becomes white. Options that can't work (one missing, a
+quality over 100) are an error other than `ErrUnreadable`: a mistake in the app, not a bad upload.
 
 ## Develop
 

@@ -10,7 +10,9 @@ import (
 	"errors"
 	"image"
 	"image/color"
+	"image/draw"
 	"image/jpeg"
+	"image/png"
 	"os"
 	"path/filepath"
 	"sync"
@@ -257,10 +259,30 @@ func TestUnusualPicturesBecomeRGBJPEGs(t *testing.T) {
 	}
 }
 
-func TestTransparencyBecomesBlackInAJPEG(t *testing.T) {
+func TestTransparencyBecomesWhiteInAJPEG(t *testing.T) {
 	p := processed(t, sample(t, "transparent.png"), inventory)
-	if got := rgb(decodedJPEG(t, p.Content), 1, 1); !within(got, [3]int{}, 12) {
-		t.Errorf("the transparent corner is %v, want black", got)
+	if got := rgb(decodedJPEG(t, p.Content), 1, 1); !within(got, [3]int{255, 255, 255}, 12) {
+		t.Errorf("the transparent corner is %v, want white", got)
+	}
+}
+
+// Black text on a transparent background stays readable: the page becomes white, not black like the ink.
+func TestBlackInkOnATransparentBackgroundStaysReadable(t *testing.T) {
+	drawing := image.NewNRGBA(image.Rect(0, 0, 640, 400)) // transparent all over, with black underneath
+	draw.Draw(drawing, image.Rect(220, 100, 420, 300), image.Black, image.Point{}, draw.Src)
+	var buf bytes.Buffer
+	if err := png.Encode(&buf, drawing); err != nil {
+		t.Fatal(err)
+	}
+	p := processed(t, buf.Bytes(), inventory)
+	for part, data := range map[string][]byte{"content": p.Content, "thumb": p.Thumb} {
+		img := decodedJPEG(t, data)
+		if page := rgb(img, 10, 10); min(page[0], page[1], page[2]) < 240 {
+			t.Errorf("the %s's background is %v, want white", part, page)
+		}
+		if ink := centre(img); max(ink[0], ink[1], ink[2]) > 30 {
+			t.Errorf("the %s's ink is %v, want black", part, ink)
+		}
 	}
 }
 
@@ -336,14 +358,35 @@ func TestPictureWithDamagedExifIsStoredUpright(t *testing.T) {
 	}
 }
 
-// A mistake in the app, not in the picture: it must not look like a bad upload.
-func TestUnknownOutputIsRefused(t *testing.T) {
-	o := inventory
-	o.Output = ""
-	_, err := pictures.Process(context.Background(), sample(t, "jpeg.jpg"), o)
-	if err == nil || errors.Is(err, pictures.ErrUnreadable) {
-		t.Errorf("err = %v, want an error other than ErrUnreadable", err)
+// A mistake in the app, not in the picture: it must not look like a bad upload, whatever the upload is.
+func TestOptionsThatCanNotWorkAreRefused(t *testing.T) {
+	good := sample(t, "jpeg.jpg")
+	for name, change := range map[string]func(*pictures.Options){
+		"TestUnknownOutputIsRefused": func(o *pictures.Options) { o.Output = "" },
+		"no formats":                 func(o *pictures.Options) { o.Formats = nil },
+		"unknown format":             func(o *pictures.Options) { o.Formats = []pictures.Format{pictures.JPEG, "avif"} },
+		"no pixels":                  func(o *pictures.Options) { o.MaxPixels = 0 },
+		"no edge":                    func(o *pictures.Options) { o.Edge = 0 },
+		"no thumb edge":              func(o *pictures.Options) { o.ThumbEdge = 0 },
+		"quality 0":                  func(o *pictures.Options) { o.Quality = 0 },
+		"quality 101":                func(o *pictures.Options) { o.Quality = 101 },
+		"thumb quality 0":            func(o *pictures.Options) { o.ThumbQuality = 0 },
+		"thumb quality 101":          func(o *pictures.Options) { o.ThumbQuality = 101 },
+	} {
+		t.Run(name, func(t *testing.T) {
+			o := inventory
+			change(&o)
+			for _, data := range [][]byte{good, nil} {
+				_, err := pictures.Process(context.Background(), data, o)
+				if err == nil || errors.Is(err, pictures.ErrUnreadable) {
+					t.Errorf("%d bytes: err = %v, want an error other than ErrUnreadable", len(data), err)
+				}
+			}
+		})
 	}
+	o := inventory
+	o.MaxPixels, o.Edge, o.ThumbEdge, o.Quality, o.ThumbQuality = 60_000, 1, 1, 1, 100
+	processed(t, good, o) // 300x200: the limits themselves are allowed
 }
 
 // One picture is decoded at a time: its copies and decode (in C, outside GOMEMLIMIT) are what bounds an upload's
