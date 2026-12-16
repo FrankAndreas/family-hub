@@ -1,0 +1,268 @@
+{
+ "made": 1797412939,
+ "kid": "A44R6K19heb80YLg",
+ "jwks": {
+  "keys": [
+   {
+    "kty": "OKP",
+    "crv": "Ed25519",
+    "x": "1w9JXnpq1tL3iMrR-W80Vsw7pQTHzkBdNidjqlHTnS8",
+    "kid": "A44R6K19heb80YLg",
+    "alg": "EdDSA",
+    "use": "sig"
+   }
+  ]
+ },
+ "session": {
+  "token": "eyJhbGciOiJFZERTQSIsImtpZCI6IkE0NFI2SzE5aGViODBZTGciLCJ0eXAiOiJKV1QifQ.eyJpc3MiOiJmYW1pbHktaHViIiwic3ViIjoiMSIsInZlciI6MCwiZXhwIjoxODAwMDA0OTM5LCJyZXYiOiIzMjU4NmNlMyIsInR5cCI6InNlc3Npb24iLCJqdGkiOiJkYTQ5NzNmMmQxYzA0MjUxYjA1ODM4ZTdiY2IwMGFlNCJ9.Dhd8uDdkm2Ym8MQS60fbnRLqMawQZkjPm3xpxw_3Dhmxy-070UJXUdoFheYATtjXn4cEOKxmJ-cb7KYUhCs0CQ",
+  "claims": {
+   "iss": "family-hub",
+   "sub": "1",
+   "ver": 0,
+   "exp": 1800004939,
+   "rev": "32586ce3",
+   "typ": "session",
+   "jti": "da4973f2d1c04251b05838e7bcb00ae4"
+  }
+ },
+ "manage": {
+  "token": "eyJhbGciOiJFZERTQSIsImtpZCI6IkE0NFI2SzE5aGViODBZTGciLCJ0eXAiOiJKV1QifQ.eyJpc3MiOiJmYW1pbHktaHViIiwic3ViIjoiMSIsInZlciI6MCwiZXhwIjoxODAwMDA0OTM5LCJyZXYiOiIzMjU4NmNlMyIsInR5cCI6Im1hbmFnZSIsInNpZCI6ImRhNDk3M2YyZDFjMDQyNTFiMDU4MzhlN2JjYjAwYWU0In0.ujMXX71czA62wr0rudp8tYlAV-MIaTGkRAwRnKgIVevsiy0rdEHiwh3Yl7mKmWeT18wAWOB43B-pzQeRw81JAA",
+  "claims": {
+   "iss": "family-hub",
+   "sub": "1",
+   "ver": 0,
+   "exp": 1800004939,
+   "rev": "32586ce3",
+   "typ": "manage",
+   "sid": "da4973f2d1c04251b05838e7bcb00ae4"
+  }
+ },
+ "set_cookie": [
+  {
+   "domain": "",
+   "secure": true,
+   "session": "hub_session=eyJhbGciOiJFZERTQSIsImtpZCI6IkE0NFI2SzE5aGViODBZTGciLCJ0eXAiOiJKV1QifQ.eyJpc3MiOiJmYW1pbHktaHViIiwic3ViIjoiMSIsInZlciI6MCwiZXhwIjoxODAwMDA0OTQwLCJyZXYiOiIwMDc4ZWI2YSIsInR5cCI6InNlc3Npb24iLCJqdGkiOiIyMWZiOGQwMDM3N2Y0MWM0OTBjNzkzZjFmNWU5NWIzZiJ9.8PQjnKA66IvMQAf_k5eyQ-bf3LD08RFJZlmZxny9tXzV_WwIlNVaZloijDM3DTt_s_CAwBGMEklQp-7ga8-CDA; HttpOnly; Max-Age=2592000; Path=/; SameSite=lax; Secure",
+   "manage": "hub_manage=eyJhbGciOiJFZERTQSIsImtpZCI6IkE0NFI2SzE5aGViODBZTGciLCJ0eXAiOiJKV1QifQ.eyJpc3MiOiJmYW1pbHktaHViIiwic3ViIjoiMSIsInZlciI6MCwiZXhwIjoxODAwMDA0OTQwLCJyZXYiOiIwMDc4ZWI2YSIsInR5cCI6Im1hbmFnZSIsInNpZCI6IjIxZmI4ZDAwMzc3ZjQxYzQ5MGM3OTNmMWY1ZTk1YjNmIn0.mtxdeTZs0WQKPMS-1eH7yFQWoN2phllDSp4Gtk_YYjpB3shknIeRYUbxERW6jN6REyKShZMnlUAXtaXz59_nCA; HttpOnly; Max-Age=2592000; Path=/api; SameSite=strict; Secure",
+   "device": "hub_device=yiYLbCtD7xr8ep-G43U3gwYVjusaqY27v4cEIEjA0jk; HttpOnly; Max-Age=31536000; Path=/api; SameSite=strict; Secure",
+   "renew_marker": "hub_renew_tried=1; HttpOnly; Max-Age=86400; Path=/; SameSite=lax; Secure",
+   "clear": [
+    "hub_session=\"\"; expires=Wed, 16 Dec 2026 09:22:20 GMT; HttpOnly; Max-Age=0; Path=/; SameSite=lax; Secure",
+    "hub_manage=\"\"; expires=Wed, 16 Dec 2026 09:22:20 GMT; HttpOnly; Max-Age=0; Path=/api; SameSite=strict; Secure"
+   ]
+  },
+  {
+   "domain": "",
+   "secure": false,
+   "session": "hub_session=eyJhbGciOiJFZERTQSIsImtpZCI6IkE0NFI2SzE5aGViODBZTGciLCJ0eXAiOiJKV1QifQ.eyJpc3MiOiJmYW1pbHktaHViIiwic3ViIjoiMSIsInZlciI6MCwiZXhwIjoxODAwMDA0OTQwLCJyZXYiOiJiNDYxOGRhNSIsInR5cCI6InNlc3Npb24iLCJqdGkiOiIyMDRmYjBhZDBkMmU0ZWFkYmZkOTZkYzNlNGIyNDViNCJ9.30elWqRm5Wy83BEbCPijle-Xt8WGv_yM71uZ7p6paYUpQgD8mZi0xPTMpIV-6GWjMyy0kkc3h8rg29HII6IHBA; HttpOnly; Max-Age=2592000; Path=/; SameSite=lax",
+   "manage": "hub_manage=eyJhbGciOiJFZERTQSIsImtpZCI6IkE0NFI2SzE5aGViODBZTGciLCJ0eXAiOiJKV1QifQ.eyJpc3MiOiJmYW1pbHktaHViIiwic3ViIjoiMSIsInZlciI6MCwiZXhwIjoxODAwMDA0OTQwLCJyZXYiOiJiNDYxOGRhNSIsInR5cCI6Im1hbmFnZSIsInNpZCI6IjIwNGZiMGFkMGQyZTRlYWRiZmQ5NmRjM2U0YjI0NWI0In0.akCrAVjXcxh8_7xWsP-XFITloTTrq1x5PqF3IKvdQGTu8i2dniFYrb6_iG1XE4ML5Z-UU3pEnovZEGDg_oGgCA; HttpOnly; Max-Age=2592000; Path=/api; SameSite=strict",
+   "device": "hub_device=7bvrWoZBdSTjs9Hfct7wrpl05TSEj-fMf8uMFCtHWRI; HttpOnly; Max-Age=31536000; Path=/api; SameSite=strict",
+   "renew_marker": "hub_renew_tried=1; HttpOnly; Max-Age=86400; Path=/; SameSite=lax",
+   "clear": [
+    "hub_session=\"\"; expires=Wed, 16 Dec 2026 09:22:20 GMT; HttpOnly; Max-Age=0; Path=/; SameSite=lax",
+    "hub_manage=\"\"; expires=Wed, 16 Dec 2026 09:22:20 GMT; HttpOnly; Max-Age=0; Path=/api; SameSite=strict"
+   ]
+  },
+  {
+   "domain": "local.example.ch",
+   "secure": true,
+   "session": "hub_session=eyJhbGciOiJFZERTQSIsImtpZCI6IkE0NFI2SzE5aGViODBZTGciLCJ0eXAiOiJKV1QifQ.eyJpc3MiOiJmYW1pbHktaHViIiwic3ViIjoiMSIsInZlciI6MCwiZXhwIjoxODAwMDA0OTQwLCJyZXYiOiI3ODk2MjI3OCIsInR5cCI6InNlc3Npb24iLCJqdGkiOiI5YjQ2M2QwZjc2OGI0MmQ5ODI2YTZiMWExMTcwYmU2OSJ9.kqsZEaV1wTkg0hkb8g9tQlzqmZTkvaf4aJoSV0Q-Djxmj6M6Flznq0iwE75cZoe7NZcllwtNtXCph6p2n6TcAw; Domain=local.example.ch; HttpOnly; Max-Age=2592000; Path=/; SameSite=lax; Secure",
+   "manage": "hub_manage=eyJhbGciOiJFZERTQSIsImtpZCI6IkE0NFI2SzE5aGViODBZTGciLCJ0eXAiOiJKV1QifQ.eyJpc3MiOiJmYW1pbHktaHViIiwic3ViIjoiMSIsInZlciI6MCwiZXhwIjoxODAwMDA0OTQwLCJyZXYiOiI3ODk2MjI3OCIsInR5cCI6Im1hbmFnZSIsInNpZCI6IjliNDYzZDBmNzY4YjQyZDk4MjZhNmIxYTExNzBiZTY5In0.Q4nwP8N2fRht-8fnwvS7WEtkr5LLnNDJ2TybksEpM1qCTQU_pPhlLWCY_hCbpOVmKaT4EJdFWu4oH1ROERBmAA; HttpOnly; Max-Age=2592000; Path=/api; SameSite=strict; Secure",
+   "device": "hub_device=W4el5gepvQ4rNfj5JGExJPwEsQKe7ttBqdkGPhrglqk; HttpOnly; Max-Age=31536000; Path=/api; SameSite=strict; Secure",
+   "renew_marker": "hub_renew_tried=1; HttpOnly; Max-Age=86400; Path=/; SameSite=lax; Secure",
+   "clear": [
+    "hub_session=\"\"; Domain=local.example.ch; expires=Wed, 16 Dec 2026 09:22:20 GMT; HttpOnly; Max-Age=0; Path=/; SameSite=lax; Secure",
+    "hub_manage=\"\"; expires=Wed, 16 Dec 2026 09:22:20 GMT; HttpOnly; Max-Age=0; Path=/api; SameSite=strict; Secure"
+   ]
+  },
+  {
+   "domain": "local.example.ch",
+   "secure": false,
+   "session": "hub_session=eyJhbGciOiJFZERTQSIsImtpZCI6IkE0NFI2SzE5aGViODBZTGciLCJ0eXAiOiJKV1QifQ.eyJpc3MiOiJmYW1pbHktaHViIiwic3ViIjoiMSIsInZlciI6MCwiZXhwIjoxODAwMDA0OTQwLCJyZXYiOiJiM2RiMTJkMCIsInR5cCI6InNlc3Npb24iLCJqdGkiOiJkNDQ5N2U5YTdiMmM0MzMyYWNjMWNlNDRlNmI0MDdlNiJ9.yUOXMhy5d5fOGrrvldOJx0SExkkIHsweOfyGUDkSNPKxcyc21Lo4TFmDCrThCncr2hui5rQv7KF6JnfMXbUWAw; Domain=local.example.ch; HttpOnly; Max-Age=2592000; Path=/; SameSite=lax",
+   "manage": "hub_manage=eyJhbGciOiJFZERTQSIsImtpZCI6IkE0NFI2SzE5aGViODBZTGciLCJ0eXAiOiJKV1QifQ.eyJpc3MiOiJmYW1pbHktaHViIiwic3ViIjoiMSIsInZlciI6MCwiZXhwIjoxODAwMDA0OTQwLCJyZXYiOiJiM2RiMTJkMCIsInR5cCI6Im1hbmFnZSIsInNpZCI6ImQ0NDk3ZTlhN2IyYzQzMzJhY2MxY2U0NGU2YjQwN2U2In0.0KQbCw4G9afg-o5uAdq-KRK9we87LKaHObGGwKRliUC8SvRiZpKxDjQKt5Na2ZUWOoJx0Se0lBj4A8TYR3khBQ; HttpOnly; Max-Age=2592000; Path=/api; SameSite=strict",
+   "device": "hub_device=EmGIOO7uuKShx-MFdyiBCNKP1gk2RcEXeEFqNwhCHo4; HttpOnly; Max-Age=31536000; Path=/api; SameSite=strict",
+   "renew_marker": "hub_renew_tried=1; HttpOnly; Max-Age=86400; Path=/; SameSite=lax",
+   "clear": [
+    "hub_session=\"\"; Domain=local.example.ch; expires=Wed, 16 Dec 2026 09:22:20 GMT; HttpOnly; Max-Age=0; Path=/; SameSite=lax",
+    "hub_manage=\"\"; expires=Wed, 16 Dec 2026 09:22:20 GMT; HttpOnly; Max-Age=0; Path=/api; SameSite=strict"
+   ]
+  }
+ ],
+ "cookies_read": [
+  {
+   "headers": [
+    "hub_session=a"
+   ],
+   "hub_session": "a"
+  },
+  {
+   "headers": [
+    "hub_session=a; hub_session=b"
+   ],
+   "hub_session": "b"
+  },
+  {
+   "headers": [
+    "hub_session=a",
+    "hub_session=b"
+   ],
+   "hub_session": "b"
+  },
+  {
+   "headers": [
+    "hub_session=a; other=c",
+    "other=d"
+   ],
+   "hub_session": "a"
+  },
+  {
+   "headers": [
+    "hub_session=a; hub_session="
+   ],
+   "hub_session": ""
+  },
+  {
+   "headers": [
+    "hub_session=a; hub_session"
+   ],
+   "hub_session": "a"
+  },
+  {
+   "headers": [
+    "hub_session"
+   ],
+   "hub_session": ""
+  },
+  {
+   "headers": [
+    "hub_session="
+   ],
+   "hub_session": ""
+  },
+  {
+   "headers": [
+    ""
+   ],
+   "hub_session": ""
+  },
+  {
+   "headers": [
+    ";;hub_session=a;"
+   ],
+   "hub_session": "a"
+  },
+  {
+   "headers": [
+    "  hub_session \t=  a b \t; other=c"
+   ],
+   "hub_session": "a b"
+  },
+  {
+   "headers": [
+    "other=c;hub_session=a"
+   ],
+   "hub_session": "a"
+  },
+  {
+   "headers": [
+    "hub_session=a=b=="
+   ],
+   "hub_session": "a=b=="
+  },
+  {
+   "headers": [
+    "=hub_session=a"
+   ],
+   "hub_session": ""
+  },
+  {
+   "headers": [
+    "Hub_Session=a"
+   ],
+   "hub_session": ""
+  },
+  {
+   "headers": [
+    "xhub_session=a; hub_session2=b"
+   ],
+   "hub_session": ""
+  },
+  {
+   "headers": [
+    "hub_session=\"a\""
+   ],
+   "hub_session": "a"
+  },
+  {
+   "headers": [
+    "hub_session=\" a \""
+   ],
+   "hub_session": " a "
+  },
+  {
+   "headers": [
+    "hub_session=\"\""
+   ],
+   "hub_session": ""
+  },
+  {
+   "headers": [
+    "hub_session=\""
+   ],
+   "hub_session": "\""
+  },
+  {
+   "headers": [
+    "hub_session=\"a"
+   ],
+   "hub_session": "\"a"
+  },
+  {
+   "headers": [
+    "hub_session=a\""
+   ],
+   "hub_session": "a\""
+  },
+  {
+   "headers": [
+    "hub_session=\"a;b\""
+   ],
+   "hub_session": "\"a"
+  },
+  {
+   "headers": [
+    "hub_session=\"a; hub_session=b\""
+   ],
+   "hub_session": "b\""
+  },
+  {
+   "headers": [
+    "hub_session=\"a\\\"b\\\\c\\d\""
+   ],
+   "hub_session": "a\"b\\cd"
+  },
+  {
+   "headers": [
+    "hub_session=\"\\141\\073\\377\\400\\18\""
+   ],
+   "hub_session": "a;\u00ff40018"
+  },
+  {
+   "headers": [
+    "hub_session=\"a\\\""
+   ],
+   "hub_session": "a\\"
+  },
+  {
+   "headers": [
+    "hub_session=\\141"
+   ],
+   "hub_session": "\\141"
+  },
+  {
+   "headers": [
+    "hub_session=a,hub_session=b"
+   ],
+   "hub_session": "a,hub_session=b"
+  }
+ ]
+}

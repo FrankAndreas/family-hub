@@ -9,6 +9,7 @@ import (
 	"log/slog"
 	"net"
 	"net/http"
+	"os"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -19,6 +20,7 @@ import (
 
 	"github.com/frankandreas/family-hub/backend/internal/api"
 	"github.com/frankandreas/family-hub/backend/internal/db"
+	"github.com/frankandreas/family-hub/backend/internal/keys"
 )
 
 func TestServeListensOn8000OrTheGivenPort(t *testing.T) {
@@ -43,15 +45,17 @@ func TestServeListensOn8000OrTheGivenPort(t *testing.T) {
 	}
 }
 
-// environment points the commands at a database of this test's own; every other setting is unset.
+// environment points the commands at a database and data folder of this test's own; every other setting is unset.
 func environment(t *testing.T) (url string) {
 	t.Helper()
 	for _, name := range []string{"HUB_PUBLIC_URL", "CF_TEAM_DOMAIN", "CF_AUDIENCE", "RESEND_API_KEY", "MAIL_FROM",
 		"PLANNER_URL", "PHOTO_DIR", "WALL_HOSTS"} {
 		t.Setenv(name, "")
 	}
-	url = "sqlite:///" + filepath.Join(t.TempDir(), "hub.db")
+	dir := t.TempDir()
+	url = "sqlite:///" + filepath.Join(dir, "hub.db")
 	t.Setenv("DATABASE_URL", url)
+	t.Setenv("DATA_DIR", dir)
 	return url
 }
 
@@ -150,22 +154,45 @@ func TestAWrongSettingEndsServeBeforeTheStart(t *testing.T) {
 	wantUntouched(t, url)
 }
 
-// The first parent of a fresh database comes with the people.
-func TestStartSetsUpAFreshDatabase(t *testing.T) {
+func TestABrokenKeyEndsServeBeforeTheStart(t *testing.T) {
 	url := environment(t)
-	logged := captureLog(t)
-	// A port that was free a moment ago
+	captureLog(t)
+	if err := os.WriteFile(filepath.Join(os.Getenv("DATA_DIR"), keys.File), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	ctx, stop := context.WithCancel(t.Context())
+	ended := make(chan error, 1)
+	go func() { ended <- serve(ctx, []string{"--port", freePort(t)}) }()
+	// A start that wrongly succeeds ends as well
+	time.AfterFunc(time.Second, stop)
+	if err := within(t, "serve", ended); err == nil || !strings.Contains(err.Error(), keys.File) {
+		t.Errorf("serve: %v, want an error naming %s", err, keys.File)
+	}
+	wantUntouched(t, url)
+}
+
+// freePort is a port that was free a moment ago.
+func freePort(t *testing.T) string {
+	t.Helper()
 	free, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
 		t.Fatal(err)
 	}
-	port := strconv.Itoa(free.Addr().(*net.TCPAddr).Port)
-	free.Close()
+	defer free.Close()
+	return strconv.Itoa(free.Addr().(*net.TCPAddr).Port)
+}
+
+// The first parent of a fresh database comes with the people.
+func TestStartSetsUpAFreshDatabase(t *testing.T) {
+	url := environment(t)
+	logged := captureLog(t)
+	port := freePort(t)
 	ctx, stop := context.WithCancel(t.Context())
 	defer stop()
 	ended := make(chan error, 1)
 	go func() { ended <- serve(ctx, []string{"--port", port}) }()
 	var answer *http.Response
+	var err error
 	for deadline := time.Now().Add(5 * time.Second); ; time.Sleep(5 * time.Millisecond) {
 		if answer, err = http.Get("http://127.0.0.1:" + port + "/health"); err == nil {
 			break
@@ -175,6 +202,10 @@ func TestStartSetsUpAFreshDatabase(t *testing.T) {
 		}
 	}
 	answer.Body.Close()
+	// Security review 2026-10-29: the signing key is made before the first request (no race between two of them)
+	if _, err := os.Stat(filepath.Join(os.Getenv("DATA_DIR"), keys.File)); err != nil {
+		t.Errorf("the signing key: %v", err)
+	}
 	if answer.StatusCode != http.StatusOK {
 		t.Errorf("health: %s", answer.Status)
 	}

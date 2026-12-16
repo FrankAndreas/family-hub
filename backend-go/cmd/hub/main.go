@@ -21,6 +21,7 @@ import (
 	"github.com/frankandreas/family-hub/backend/internal/api"
 	"github.com/frankandreas/family-hub/backend/internal/config"
 	"github.com/frankandreas/family-hub/backend/internal/db"
+	"github.com/frankandreas/family-hub/backend/internal/keys"
 )
 
 func main() {
@@ -71,6 +72,10 @@ func serve(ctx context.Context, args []string) error {
 		return err
 	}
 	defer listener.Close() // for a start that fails, as above
+	// The signing key, made now if new (not by two first requests at once); the routes that need it come later
+	if _, err := keys.Load(settings.DataDir); err != nil {
+		return err
+	}
 	if err := db.Setup(conn); err != nil {
 		return err
 	}
