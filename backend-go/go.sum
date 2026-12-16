@@ -1,5 +1,7 @@
 github.com/danielgtaylor/huma/v2 v2.41.0 h1:LqEFny+YOmAsLMxXa5mfT9sHAjhOd65pihHU49NOgYU=
 github.com/danielgtaylor/huma/v2 v2.41.0/go.mod h1:qScIxkbYjBqNOg21sN4nhT69CC9X8ydMr+/OdJSWqW8=
+github.com/frankandreas/family-hub/go v0.1.0 h1:VN1LQnHSHuST+enaQLDR8GUrpfxisSeekFVWiZpP8SA=
+github.com/frankandreas/family-hub/go v0.1.0/go.mod h1:WyPw5Da8bn5EfI1/lb7XggTuWVgEM33/G29vgQLiYV0=
 github.com/fxamacker/cbor/v2 v2.10.0 h1:HVF3T5vYwLqO81ebPirWEPNv2SMrUMD3HLnKgEr6uWE=
 github.com/fxamacker/cbor/v2 v2.10.0/go.mod h1:uSwlToFuT9BZAKRxxVm3qQC8DR4tlWl7D6pf20iRYH4=
 github.com/go-chi/chi/v5 v5.5.0 h1:xdKQ1dJmVJsmgahrXSKhUx8NyVPzpwdlyrrQFpMPJgg=

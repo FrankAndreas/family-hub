@@ -104,3 +104,6 @@ func AddTestRoutes(h http.Handler) {
 		})
 	}
 }
+
+// HeaderName is headerName.
+var HeaderName = headerName

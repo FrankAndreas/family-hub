@@ -23,6 +23,10 @@ const (
 
 	// whoever is logged in; at home with the manage cookie, outside with the Cloudflare login alone
 	managerOrOutside access = "manager-or-outside"
+
+	// The two below have no guard: whose login counts depends on the app, so their handlers look (appLogin, gate)
+	inApp       access = "app"  // whoever may use the app in the path, asked by the app with their login
+	throughGate access = "gate" // likewise, asked by the gate in front of the app: answers in plain text
 )
 
 // accessKey is where an operation's metadata has its access, for the tests that go through all routes.
@@ -34,7 +38,7 @@ const accessKey = "access"
 func register[I, O any](s *server, who access, op huma.Operation, handler func(context.Context, *I) (*O, error)) {
 	guards := s.Auth.Guards(s.api)
 	switch who {
-	case open:
+	case open, inApp, throughGate:
 	case atHome:
 		op.Middlewares = append(op.Middlewares, guards.RequireHome)
 	case person:

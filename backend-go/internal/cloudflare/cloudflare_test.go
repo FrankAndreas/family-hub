@@ -317,7 +317,7 @@ func TestOnlyTheAudienceAskedFor(t *testing.T) {
 }
 
 // Security review 2026-11-07: without Cf-Connecting-Ip the request didn't come through Cloudflare, so its token may have
-// leaked (an app's log); at home only the hub's own login counts. The apps' routes: with the tiles.
+// leaked (an app's log); at home only the hub's own login counts. The apps' routes: internal/api.
 func TestACloudflareTokenCountsForNothingAtHome(t *testing.T) {
 	w := outside(t)
 	atHome := apitest.Outside(w.CloudflareToken("mama@example.ch"))

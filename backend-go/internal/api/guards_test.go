@@ -191,11 +191,14 @@ var openRoutes = []string{
 	"GET /api/config",
 	"GET /api/keys",
 	"POST /api/logout",
+	"GET /api/session",
 	"GET /health",
 }
 
 func TestEveryRouteSaysWhoMayUseIt(t *testing.T) {
 	w := apitest.New(t, nil)
+	// Where a path has an app's key
+	w.AddTile(apitest.Tile{Key: "1"})
 	var openNow []string
 	for _, route := range api.Routes(w.Handler) {
 		name := route.Method + " " + route.Path
@@ -207,7 +210,15 @@ func TestEveryRouteSaysWhoMayUseIt(t *testing.T) {
 			continue
 		case "home":
 			headers, status, code = apitest.Tunnel, 403, "login_at_home_only"
-		case "person", "manager", "parent", "manager-or-outside":
+		case "gate":
+			path := parameter.ReplaceAllString(route.Path, "1")
+			for _, headers := range []apitest.Headers{nil, apitest.Tunnel} {
+				if got := w.Get(path, headers); got.Status != 401 || string(got.Body) != "Nicht angemeldet." {
+					t.Errorf("%s: %d %s, want 401 in plain text", name, got.Status, got.Body)
+				}
+			}
+			continue
+		case "person", "manager", "parent", "manager-or-outside", "app":
 		default:
 			t.Errorf("%s doesn't say who may use it (%q)", name, route.Access)
 		}
