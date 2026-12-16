@@ -11,6 +11,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 
 	_ "github.com/mattn/go-sqlite3"
@@ -34,7 +35,7 @@ func Open(url string) (*sql.DB, error) {
 	const prefix = "sqlite:///"
 	path, ok := strings.CutPrefix(url, prefix)
 	if !ok || path == "" {
-		return nil, fmt.Errorf("db: DATABASE_URL %q is not a sqlite:/// URL", url)
+		return nil, fmt.Errorf("db: %w", errNotSQLite(url))
 	}
 	dsn := "file::memory:"
 	if path != ":memory:" {
@@ -54,6 +55,17 @@ func Open(url string) (*sql.DB, error) {
 		return nil, fmt.Errorf("db: %w", err)
 	}
 	return conn, nil
+}
+
+var schemeOf = regexp.MustCompile(`^([a-z][a-z0-9+.-]*)://`)
+
+// errNotSQLite says what is wrong with DATABASE_URL, with no more of it than its scheme: a URL of another kind of
+// database may have a password.
+func errNotSQLite(url string) error {
+	if scheme := schemeOf.FindStringSubmatch(url); scheme != nil {
+		return fmt.Errorf("DATABASE_URL must be the sqlite:/// URL of a file, not this %s:// one", scheme[1])
+	}
+	return errors.New("DATABASE_URL must be the sqlite:/// URL of a file")
 }
 
 // Setup creates the schema in an empty database (and records version 0010), accepts a database at 0010 and refuses

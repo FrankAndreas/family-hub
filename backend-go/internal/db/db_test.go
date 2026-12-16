@@ -192,21 +192,65 @@ func TestSetupRefusesAnUnversionedDatabase(t *testing.T) {
 	}
 }
 
+var (
+	namedUnique = regexp.MustCompile(`(?i)\bCONSTRAINT\s+\w+\s+UNIQUE\b`)
+	anyUnique   = regexp.MustCompile(`(?i)\bUNIQUE\b`)
+)
+
+// unnamedUnique tells whether a CREATE TABLE has a unique constraint without a name, of the table or of a column.
+func unnamedUnique(stmt string) bool {
+	return anyUnique.MatchString(namedUnique.ReplaceAllString(stmt, ""))
+}
+
 func TestConstraintsAreNamed(t *testing.T) {
+	for stmt, want := range map[string]bool{
+		"CREATE TABLE t (email VARCHAR UNIQUE)":                                          true,
+		"CREATE TABLE t (email VARCHAR(254) NOT NULL UNIQUE, id INTEGER)":                true,
+		"CREATE TABLE t (email VARCHAR, UNIQUE (email))":                                 true,
+		"CREATE TABLE t (a INT, b INT, CONSTRAINT uq_t_a UNIQUE (a), UNIQUE (b))":        true,
+		"CREATE TABLE t (email VARCHAR, \n\tCONSTRAINT uq_t_email UNIQUE (email)\n)":     false,
+		"CREATE TABLE t (email VARCHAR CONSTRAINT uq_t_email UNIQUE, unique_id INTEGER)": false,
+	} {
+		if got := unnamedUnique(stmt); got != want {
+			t.Errorf("unnamedUnique(%q) = %v", stmt, got)
+		}
+	}
 	conn := migrated(t)
 	rows, err := conn.Query("SELECT name, sql FROM sqlite_master WHERE type = 'table' AND sql IS NOT NULL")
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer rows.Close()
-	unnamed := regexp.MustCompile(`(?:^|[^\w ]\s*|,\s*)UNIQUE\s*\(`)
 	for rows.Next() {
 		var name, stmt string
 		if err := rows.Scan(&name, &stmt); err != nil {
 			t.Fatal(err)
 		}
-		if unnamed.MatchString(stmt) {
+		if unnamedUnique(stmt) {
 			t.Errorf("%s has an unnamed unique constraint", name)
+		}
+	}
+	if err := rows.Err(); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// The error ends up in the log: a URL of another kind of database may have a password.
+func TestAWrongURLIsNotRepeated(t *testing.T) {
+	for _, c := range []struct{ url, scheme string }{
+		{"postgresql://ada:geheim@db.example.ch/hub", "postgresql"},
+		{"ada:geheim@db.example.ch://x", ""},
+		{"geheim", ""},
+	} {
+		_, open := db.Open(c.url)
+		for what, err := range map[string]error{
+			"Open": open, "Backup": db.Backup(c.url, "-", nil), "Restore": db.Restore(c.url, "-", strings.NewReader("")),
+		} {
+			if err == nil || !strings.Contains(err.Error(), "DATABASE_URL") || !strings.Contains(err.Error(), c.scheme) {
+				t.Errorf("%s: %v, want an error naming DATABASE_URL and %q", what, err, c.scheme)
+			} else if strings.Contains(err.Error(), "geheim") || strings.Contains(err.Error(), "example") {
+				t.Errorf("%s repeats the URL: %v", what, err)
+			}
 		}
 	}
 }

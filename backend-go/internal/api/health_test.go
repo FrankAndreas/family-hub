@@ -54,7 +54,13 @@ func TestHealthFailsWithoutAReadableDatabase(t *testing.T) {
 
 func TestUnknownPathsAndMethods(t *testing.T) {
 	h, _ := newAPI(t)
-	want(t, h, "GET", "/nope", 404, `{"detail":"Not Found"}`)
+	// Also paths the mux would redirect to a cleaner one
+	for _, path := range []string{"/nope", "//nope", "/a/../nope", "//health", "/./health", "/a/../health"} {
+		header := want(t, h, "GET", path, 404, `{"detail":"Not Found"}`)
+		if got := header.Get("Location"); got != "" {
+			t.Errorf("GET %s: Location %q", path, got)
+		}
+	}
 	for _, method := range []string{"PUT", "HEAD"} {
 		header := want(t, h, method, "/health", 405, `{"detail":"Method Not Allowed"}`)
 		if got := header.Get("Allow"); got != "GET" {

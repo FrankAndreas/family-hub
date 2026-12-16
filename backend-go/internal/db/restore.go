@@ -7,17 +7,21 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"os"
 	"path/filepath"
+	"time"
 
 	"github.com/mattn/go-sqlite3"
 )
 
 // Restore puts a backup back into the database of url: the file src, or what in has when src is "-". The backup is
 // checked as a whole first, then copied in one transaction (SQLite's online-backup API) into the database's own file,
-// which so keeps its owner. After an error the database is as it was. The server should be stopped.
+// which so keeps its owner. A database too damaged for that is kept as a copy beside it and replaced. After an error the
+// database is as it was. The server should be stopped.
 func Restore(url, src string, in io.Reader) error {
-	if _, err := fileOf(url); err != nil {
+	path, err := fileOf(url)
+	if err != nil {
 		return fmt.Errorf("restore: %w", err)
 	}
 	if src != "-" {
@@ -40,7 +44,12 @@ func Restore(url, src string, in io.Reader) error {
 	if err := check(copyPath); err != nil {
 		return fmt.Errorf("restore: the backup can't be used: %w", err)
 	}
-	if err := copyInto(url, copyPath); err != nil {
+	err = copyInto(url, copyPath)
+	if isDamage(err) {
+		// The backup was read as a whole above: the damage is the database's
+		err = replaceDamaged(url, path, copyPath)
+	}
+	if err != nil {
 		return fmt.Errorf("restore: %w", err)
 	}
 	return nil
@@ -51,11 +60,14 @@ func save(path string, in io.Reader) error {
 	if err != nil {
 		return err
 	}
-	_, err = io.Copy(f, in)
+	if _, err = io.Copy(f, in); err == nil {
+		err = f.Sync()
+	}
 	return errors.Join(err, f.Close())
 }
 
-// check tells whether the file is a whole SQLite database of a backend with Alembic's version table.
+// check tells whether the file is a whole SQLite database of the hub, of any version. The other family apps' databases
+// have Alembic's table too, so the hub's own oldest tables must be there as well.
 func check(path string) error {
 	magic := []byte("SQLite format 3\x00")
 	f, err := os.Open(path)
@@ -80,13 +92,14 @@ func check(path string) error {
 	if found != "ok" {
 		return fmt.Errorf("damaged: %s", found)
 	}
-	var versioned int
-	err = conn.QueryRow("SELECT count(*) FROM sqlite_master WHERE type = 'table' AND name = 'alembic_version'").Scan(&versioned)
+	var tables int
+	err = conn.QueryRow(`SELECT count(*) FROM sqlite_master
+		WHERE type = 'table' AND name IN ('alembic_version', 'people', 'tiles')`).Scan(&tables)
 	if err != nil {
 		return err
 	}
-	if versioned == 0 {
-		return errors.New("no table alembic_version: not a hub database")
+	if tables != 3 {
+		return errors.New("not a hub database (it needs the tables alembic_version, people and tiles)")
 	}
 	return nil
 }
@@ -127,4 +140,63 @@ func withDriver(db *sql.DB, fn func(*sqlite3.SQLiteConn) error) error {
 	}
 	defer conn.Close()
 	return conn.Raw(func(driver any) error { return fn(driver.(*sqlite3.SQLiteConn)) })
+}
+
+// isDamage tells the errors of a file SQLite can't read as a database from those of one it can't get at (locked, no
+// permission).
+func isDamage(err error) bool {
+	var e sqlite3.Error
+	if !errors.As(err, &e) {
+		return false
+	}
+	// The low byte: the rest is SQLite's extended code
+	code := e.Code & 0xff
+	return code == sqlite3.ErrCorrupt || code == sqlite3.ErrNotADB
+}
+
+// replaceDamaged empties the database's file at path, which SQLite can't read, and restores the backup into it. A copy of
+// the damaged file stays beside it, and goes back into the file if the restore fails.
+func replaceDamaged(url, path, backup string) error {
+	// Opened for writing first: without the permission nothing is touched
+	f, err := os.OpenFile(path, os.O_RDWR, 0)
+	if err != nil {
+		return err
+	}
+	defer f.Close()
+	kept := path + ".damaged-" + time.Now().Format("20060102-150405")
+	if err := save(kept, f); err != nil {
+		return fmt.Errorf("keeping a copy of the damaged database: %w", err)
+	}
+	slog.Warn("The database is damaged and gets replaced; a copy is kept", "copy", kept)
+	// They belong to the damaged content: SQLite would apply them to the new one
+	for _, suffix := range []string{"-journal", "-wal", "-shm"} {
+		if err := os.Remove(path + suffix); err != nil && !errors.Is(err, os.ErrNotExist) {
+			return err
+		}
+	}
+	if err := f.Truncate(0); err != nil {
+		return err
+	}
+	if err := copyInto(url, backup); err != nil {
+		// An empty file would start as a new hub
+		return errors.Join(err, putBack(f, kept))
+	}
+	return nil
+}
+
+// putBack makes the content of the file at path that of f again.
+func putBack(f *os.File, path string) error {
+	from, err := os.Open(path)
+	if err != nil {
+		return err
+	}
+	defer from.Close()
+	if err := f.Truncate(0); err != nil {
+		return err
+	}
+	if _, err := f.Seek(0, io.SeekStart); err != nil {
+		return err
+	}
+	_, err = io.Copy(f, from)
+	return err
 }

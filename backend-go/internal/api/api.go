@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"log/slog"
 	"net/http"
+	"path"
 	"strings"
 	"time"
 
@@ -75,6 +76,11 @@ func (s *server) registerHealth() {
 // don't take HEAD, which the mux would let them.
 func unrouted(mux *http.ServeMux) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if !isClean(r.URL.EscapedPath()) {
+			// The mux would redirect to the cleaner path
+			notRouted(w, http.StatusNotFound)
+			return
+		}
 		handler, pattern := mux.Handler(r)
 		if pattern != "" && !(r.Method == http.MethodHead && strings.HasPrefix(pattern, "GET ")) {
 			mux.ServeHTTP(w, r)
@@ -90,10 +96,19 @@ func unrouted(mux *http.ServeMux) http.Handler {
 		if allow := own.header.Get("Allow"); allow != "" {
 			w.Header().Set("Allow", strings.Replace(allow, "GET, HEAD", "GET", 1))
 		}
-		w.Header().Set("Content-Type", "application/json")
-		w.WriteHeader(own.status)
-		_ = json.NewEncoder(w).Encode(apierr.New(own.status, http.StatusText(own.status), nil))
+		notRouted(w, own.status)
 	})
+}
+
+func notRouted(w http.ResponseWriter, status int) {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(status)
+	_ = json.NewEncoder(w).Encode(apierr.New(status, http.StatusText(status), nil))
+}
+
+// isClean tells whether the mux takes the path as it is: no "//", "." or ".." in it.
+func isClean(p string) bool {
+	return strings.TrimSuffix(p, "/") == strings.TrimSuffix(path.Clean("/"+p), "/")
 }
 
 // discarded is an answer nobody gets: only its status and headers are kept.
