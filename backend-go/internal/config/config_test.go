@@ -120,6 +120,26 @@ func TestAWrongAddressStopsTheStart(t *testing.T) {
 	}
 }
 
+// A browser gets no cookie from net/http with a domain that can't stand in one: nobody could log in to the apps.
+func TestACookieDomainNoCookieCanCarryStopsTheStart(t *testing.T) {
+	for _, domain := range []string{
+		"https://local.example.ch", "local.example.ch:443", "local.example.ch/", "local example.ch", "local.example.ch;",
+		"*.example.ch", "local..example.ch", "köln.example.ch",
+	} {
+		_, err := config.FromEnv(func(name string) string {
+			return map[string]string{"COOKIE_DOMAIN": domain}[name]
+		})
+		if err == nil || !strings.Contains(err.Error(), "COOKIE_DOMAIN") {
+			t.Errorf("%q: %v, want an error naming COOKIE_DOMAIN", domain, err)
+		}
+	}
+	for _, domain := range []string{"local.example.ch", ".local.example.ch", "localhost"} {
+		if got := from(t, map[string]string{"COOKIE_DOMAIN": domain}).CookieDomain; got != domain {
+			t.Errorf("%q became %q", domain, got)
+		}
+	}
+}
+
 // summary is what LogSummary logs about these variables.
 func summary(t *testing.T, env map[string]string) string {
 	t.Helper()

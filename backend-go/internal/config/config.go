@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"net/http"
 	"regexp"
 	"strings"
 
@@ -88,6 +89,10 @@ func FromEnv(getenv func(string) string) (Settings, error) {
 		return Settings{}, errors.New("HUB_PUBLIC_URL must start with https:// (e.g. https://home.local.<domain>)")
 	}
 	s.HubPublicURL = strings.TrimRight(s.HubPublicURL, "/")
+	// net/http would leave such a domain out of the login cookie, and no app at home would get the login
+	if err := (&http.Cookie{Name: "any", Domain: s.CookieDomain}).Valid(); err != nil {
+		return Settings{}, errors.New("COOKIE_DOMAIN must be a domain alone (e.g. local.<domain>)")
+	}
 	return s, nil
 }
 

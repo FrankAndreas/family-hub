@@ -55,3 +55,11 @@ func TestCasefoldAsPython(t *testing.T) {
 		}
 	}
 }
+
+func TestNameKey(t *testing.T) {
+	for name, want := range map[string]string{"Lena": "lena", " Weiß\x1c": "weiss", "Zoë 🌸": "zoë 🌸"} {
+		if got := pytext.NameKey(name); got != want {
+			t.Errorf("%q: %q, want %q", name, got, want)
+		}
+	}
+}

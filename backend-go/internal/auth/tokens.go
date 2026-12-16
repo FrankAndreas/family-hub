@@ -1,4 +1,4 @@
-// Package auth is the family login: the hub's tokens and cookies.
+// Package auth is the family login: the hub's tokens and cookies, who is asking, and the guards of the routes.
 package auth
 
 import (
