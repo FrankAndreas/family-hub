@@ -85,15 +85,20 @@ Without all three, there's no **Forgot PIN?** (the backend's log says so when it
 on the NAS:
 
 ```bash
-sudo docker exec hub-backend python -m app.reset_pin <name>
+sudo docker exec hub-backend python -m app.reset_pin <name>    # the Python backend
+sudo docker exec hub-backend hub reset-pin <name>              # the Go backend
 ```
+
+(Which one runs: `sudo docker ps --filter name=hub-backend` shows `hub serve` under COMMAND for the Go backend, `uvicorn` for
+the Python one. The image's name doesn't tell: after a rollback the old backend runs under the new name.)
 
 An e-mail address someone enters counts only once the person opens the link mailed to it (24 hours, at home): until
 then it shows as "waiting for confirmation" and is neither the Cloudflare login nor the way back in. Addresses from
 before this rule stay as they were. Without the mail settings, or when the mail is lost, print the link on the NAS:
 
 ```bash
-sudo docker exec hub-backend python -m app.confirm_email <name>
+sudo docker exec hub-backend python -m app.confirm_email <name>    # the Python backend
+sudo docker exec hub-backend hub confirm-email <name>              # the Go backend
 ```
 
 ### From outside: Cloudflare Tunnel and Access
@@ -289,14 +294,20 @@ logs never fill the disk. The update script's own log is `logs/update.log`.
 
 ## Automatic updates
 
-`scripts/nas-update.sh` works as in the other family apps: it backs up the database (above), pulls the images and, if
-there is a new one, keeps the old images as `:previous`, restarts and waits until the backend is healthy
-(`logs/update.log`).
+`scripts/nas-update.sh` backs up the database (above) and pulls the images. If there is a new one, or `compose.yaml`
+names another one, it keeps the old images as `:previous`, stops the backend, makes the backup once more (so it holds
+everything up to the stop), starts the new version and waits until the backend is healthy (`logs/update.log`). The hub
+is away for a few seconds to a minute.
 
 **A broken update is undone at once.** The hub is the login of every family app, so a version that doesn't get
 healthy within 5 minutes is rolled back by the script: the previous images and the database from just before the
-update come back. The run still fails, so the mail below tells you; until a fixed version is published, every night
-tries again and rolls back again.
+update come back. What someone changed in the hub during those minutes is lost, also a "Log out" (log out again). The
+run still fails, so the mail below tells you; until a fixed version is published, every night tries again and rolls back
+again.
+
+**If undoing fails as well**, the script says `THE ROLLBACK FAILED TOO`, names the backup and leaves the backend stopped:
+nobody can log in, but nothing writes to a database that may be wrong. It doesn't update again until you have put the
+backup back: [Rolling back an update by hand](#rolling-back-an-update-by-hand).
 
 1. Copy `scripts/nas-update.sh` into `/volume1/docker/family-hub` and make it executable (or let
    `scripts/deploy-nas.sh` upload it):
@@ -318,11 +329,12 @@ scripts/deploy-nas.sh
 
 ### Rolling back an update by hand
 
-For a problem found later (the script already rolls back an update that doesn't get healthy). First **disable the
-scheduled task**, otherwise the next night installs the same version again. Then:
+For a problem found later (the script already rolls back an update that doesn't get healthy), or when the script's own
+rollback failed. First **disable the scheduled task**, otherwise the next night installs the same version again. Then:
 
 ```bash
 cd /volume1/docker/family-hub
+# With the image names as in compose.yaml: backend-go instead of backend if that is what it says
 sudo docker tag ghcr.io/frankandreas/family-hub/backend:previous ghcr.io/frankandreas/family-hub/backend:latest
 sudo docker tag ghcr.io/frankandreas/family-hub/frontend:previous ghcr.io/frankandreas/family-hub/frontend:latest
 sudo docker stop hub-backend
@@ -334,4 +346,100 @@ sudo sh -c 'cp -p data/hub.db data/restored.db &&
     rm -f data/hub.db-journal data/hub.db-wal data/hub.db-shm &&
     mv data/restored.db data/hub.db'
 sudo docker-compose up -d backend frontend
+sudo docker-compose restart frontend
+sudo rm -f db-backups/UNDO-FAILED.txt    # only there when the script's rollback failed
 ```
+
+If only one of the two was updated last, the other one's `:previous` is older or missing: leave out its line
+(`logs/update.log` says which images were kept). What was changed in the hub after the backup is lost.
+
+Re-enable the task once a fixed version is published.
+
+## Trying the Go backend
+
+The backend is also there written in Go, next to the Python one: the same API, database, key and settings, with less
+memory (on a laptop 44 MiB instead of 106, and 57 instead of 118 after showing photos). You change **one name** in
+`compose.yaml`, and the same name back if you don't like it. Nothing is converted. Plan half an hour when nobody needs
+the hub; it is away for about a minute per switch.
+
+**Everyone may have to log in again** after a switch, in either direction. PINs stay as they are.
+
+**1. Make the new image public** (once; GitHub makes new ones private). On GitHub: your profile → **Packages** →
+`family-hub/backend-go` → **Package settings** → **Change visibility** → **Public**. If you forget it, the script ends
+with "docker pull failed" in step 4 and changes nothing.
+
+**2. Copy the new `nas-update.sh`** from `scripts/` into `/volume1/docker/family-hub`, over the old one. This comes first:
+the old script neither sees a changed name nor can undo it. Then look at the memory, to compare later:
+
+```bash
+sudo chmod +x /volume1/docker/family-hub/nas-update.sh
+sudo docker stats --no-stream hub-backend     # note the number under MEM USAGE
+```
+
+**3. Take over two lines, still with Python.** In `/volume1/docker/family-hub/compose.yaml`, in the `backend` part, put the
+new `test` line in place of the old one under `healthcheck`, and add `GOMEMLIMIT` at the end of the list under
+`environment`:
+
+```yaml
+      - GOMEMLIMIT=64MiB
+```
+```yaml
+      test: [ "CMD-SHELL", "hub healthcheck 2>/dev/null || python3 -c 'import urllib.request; urllib.request.urlopen(\"http://localhost:8000/health\")' 2>/dev/null || exit 1" ]
+```
+
+Then run the script once. `--force`, because there is no new image yet, only a changed file:
+
+```bash
+sudo /volume1/docker/family-hub/nas-update.sh --force
+```
+
+It must end with **"Update complete, backend healthy"**. If not, don't go on: compare the two lines with those above.
+This run also makes sure that the newest Python version has brought the database up to date, which the Go backend needs.
+
+**4. Change the name.** In the same file, the `image` line of the `backend` part:
+
+```yaml
+    image: ghcr.io/frankandreas/family-hub/backend-go:latest
+```
+
+and run the script again, now without `--force`:
+
+```bash
+sudo /volume1/docker/family-hub/nas-update.sh
+sudo docker ps --filter name=hub-backend
+```
+
+Expect "Updating: backend", "Kept current backend image as …/backend-go:previous" and, after a minute or so, "Update
+complete, backend healthy". The second command shows
+`backend-go:latest`, `hub serve` and `(healthy)`.
+
+Leave the script alone until it has finished. If the Go backend doesn't get healthy within 5 minutes, the script puts
+Python and the database back by itself and ends with "rolled back to the previous version, which is healthy": the family
+can log in again, and nothing from before the switch is lost. Then change the name back, so it isn't tried again every
+night, and look into `logs/update.log`.
+
+**5. Check it.** Any of these not working is a reason to go back:
+
+- [ ] **At home**: log in at `https://home.local.<domain>` with your PIN; the family and the tiles are there.
+- [ ] **From outside**, through Cloudflare: open `https://home.<domain>` on a phone with Wi-Fi off; you are logged in. This one
+      matters: the Go backend fetches Cloudflare's keys under another name (User-Agent), which no test at home can try.
+- [ ] **One app**: open it from its tile; you are logged in there as yourself.
+- [ ] **The chat** opens and answers, and **Brick Tidy** opens.
+- [ ] **The wall** (`https://home.local.<domain>/wall`) shows photos, the weather and the events from the planner.
+- [ ] **Forgot PIN?** on the login page: the mail arrives, and its link opens the page for a new PIN (you can close it
+      there: the old PIN stays).
+- [ ] **Memory**, after the wall has shown photos for a while: `sudo docker stats --no-stream hub-backend`, against the number
+      from step 2.
+- [ ] **The next morning**: `logs/update.log` ends with "Up to date" or "Update complete, backend healthy".
+
+If something is wrong, `sudo docker logs --tail 50 hub-backend` often says why.
+
+**Going back to Python**, at any time: put the old name back,
+
+```yaml
+    image: ghcr.io/frankandreas/family-hub/backend:latest
+```
+
+and run `sudo /volume1/docker/family-hub/nas-update.sh`. It ends with "Update complete, backend healthy" as before. The
+two lines from step 3 can stay. Keep the database as it is: what was added with Go is there with Python, so don't restore a
+backup.
