@@ -326,6 +326,12 @@ cd /volume1/docker/family-hub
 sudo docker tag ghcr.io/frankandreas/family-hub/backend:previous ghcr.io/frankandreas/family-hub/backend:latest
 sudo docker tag ghcr.io/frankandreas/family-hub/frontend:previous ghcr.io/frankandreas/family-hub/frontend:latest
 sudo docker stop hub-backend
-sudo sh -c 'gunzip -c db-backups/hub-YYYYMMDD-HHMMSS.sqlite.gz > data/hub.db'
+# The backup is unpacked next to the database and replaces it only if it is whole: after an
+# error from gunzip the database is as it was; take an older backup then. Files that a killed
+# container left beside the database go too: SQLite would apply them to the restored one.
+sudo sh -c 'cp -p data/hub.db data/restored.db &&
+    gunzip -c db-backups/hub-YYYYMMDD-HHMMSS.sqlite.gz > data/restored.db &&
+    rm -f data/hub.db-journal data/hub.db-wal data/hub.db-shm &&
+    mv data/restored.db data/hub.db'
 sudo docker-compose up -d backend frontend
 ```

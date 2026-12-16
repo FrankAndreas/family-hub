@@ -53,13 +53,29 @@ LOG_FILE="$LOG_DIR/update.log"
 log() { echo "$(date '+%Y-%m-%d %H:%M:%S') $*" | tee -a "$LOG_FILE"; }
 fail() { log "FAILED: $*"; exit 1; }
 
-# Only one run at a time (mkdir is atomic; flock isn't available everywhere)
+# A backup in progress: not named like a finished one (hub-*.gz), so one that
+# was cut off is never kept or restored as a backup
+PARTIAL="$BACKUP_DIR/.partial"
+
+# Only one run at a time (mkdir is atomic; flock isn't available everywhere).
+# A run that was killed (e.g. by a shutdown) leaves its lock: it counts only while
+# the process that made it is still this script
 LOCK_DIR="$APP_DIR/.update.lock"
+lock_is_stale() {
+    local pid
+    pid=$(cat "$LOCK_DIR/pid" 2>/dev/null)
+    [ -n "$pid" ] && ! grep -qaF "$(basename "$0")" "/proc/$pid/cmdline" 2>/dev/null
+}
 if ! mkdir "$LOCK_DIR" 2>/dev/null; then
-    log "Another update is running (remove $LOCK_DIR if it is stale)"
-    exit 1
+    if lock_is_stale; then
+        log "Taking over the lock of an update that was cut off"
+    else
+        log "Another update is running (remove $LOCK_DIR if it is stale)"
+        exit 1
+    fi
 fi
-trap 'rmdir "$LOCK_DIR"' EXIT
+echo $$ > "$LOCK_DIR/pid"
+trap 'rm -f "$PARTIAL" "$LOCK_DIR/pid"; rmdir "$LOCK_DIR"' EXIT
 
 compose_file=""
 for f in compose.yaml compose.yml docker-compose.yaml docker-compose.yml; do
@@ -177,17 +193,19 @@ database_url=""
     | sed -n 's/^DATABASE_URL=//p' | head -n1)
 stamp=$(date '+%Y%m%d-%H%M%S')
 previous_backup=$(ls -1t "$BACKUP_DIR"/hub-*.gz 2>/dev/null | head -n1)
+# Removed first: the rest of a run that was killed may still be writing to it
+rm -f "$PARTIAL"
 case "$database_url" in
     sqlite:///*)
         backup="$BACKUP_DIR/hub-$stamp.sqlite.gz"
-        backup_sqlite | gzip > "$backup" && [ "$(gzip -dc "$backup" | head -c 15)" = "SQLite format 3" ] ;;
+        backup_sqlite | gzip > "$PARTIAL" && gzip -t "$PARTIAL" \
+            && [ "$(gzip -dc "$PARTIAL" | head -c 15)" = "SQLite format 3" ] && mv "$PARTIAL" "$backup" ;;
     *) backup="" ;;
 esac
 backup_ok=$?
 if [ -z "$backup" ]; then
     log "No database to back up yet (no backend container yet)"
 elif [ "$backup_ok" -ne 0 ]; then
-    rm -f "$backup"
     fail "database backup failed, not updating"
 elif [ -z "$changed" ] && [ "$FORCE" -eq 0 ] && [ -n "$previous_backup" ] \
     && cmp -s <(gzip -dc "$backup") <(gzip -dc "$previous_backup"); then
