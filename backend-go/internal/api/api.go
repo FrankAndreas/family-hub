@@ -59,22 +59,11 @@ func New(deps Deps) http.Handler {
 	}
 	mux := http.NewServeMux()
 	s := &server{Deps: deps, api: humago.New(mux, newConfig())}
-	s.api.UseMiddleware(s.Auth.Guards(s.api).RequireAppHeader, keepRequest)
+	s.api.UseMiddleware(s.Auth.Guards(s.api).RequireAppHeader, keepRequest, s.onlyKnownKeys)
 	s.registerHealth()
 	s.registerLogin()
 	s.registerKeys()
-	allowUnknownProperties(s.api.OpenAPI().Components.Schemas)
 	return &handler{unrouted(mux), s}
-}
-
-// allowUnknownProperties makes the request bodies take properties they don't know and ignore them, as the Python backend
-// does; Huma refuses them. Called when every route is registered.
-func allowUnknownProperties(r huma.Registry) {
-	for _, schema := range r.Map() {
-		if allowed, ok := schema.AdditionalProperties.(bool); ok && !allowed {
-			schema.AdditionalProperties = nil
-		}
-	}
 }
 
 func newConfig() huma.Config {

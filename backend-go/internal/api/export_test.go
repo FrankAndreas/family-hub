@@ -7,6 +7,8 @@ import (
 	"slices"
 
 	"github.com/danielgtaylor/huma/v2"
+
+	"github.com/frankandreas/family-hub/backend/internal/opt"
 )
 
 // Route is a route as the API itself lists it.
@@ -34,6 +36,52 @@ func Routes(h http.Handler) (routes []Route) {
 		return cmp.Or(cmp.Compare(a.Path, b.Path), cmp.Compare(a.Method, b.Method))
 	})
 	return routes
+}
+
+// BodySchemas are the JSON bodies of all routes of New's handler, by route.
+func BodySchemas(h http.Handler) (huma.Registry, map[string]*huma.Schema) {
+	bodies := map[string]*huma.Schema{}
+	for path, item := range h.(*handler).api.OpenAPI().Paths {
+		for _, op := range []*huma.Operation{item.Put, item.Post, item.Delete, item.Patch} {
+			if op != nil && bodySchema(op) != nil {
+				bodies[op.Method+" "+path] = bodySchema(op)
+			}
+		}
+	}
+	return h.(*handler).api.OpenAPI().Components.Schemas, bodies
+}
+
+// KnownKeys is knownKeys.
+var KnownKeys = knownKeys
+
+// Deep has a property of every kind a body can have.
+type Deep struct {
+	DeepBase
+	Task  string              `json:"task,omitempty"`
+	One   *DeepItem           `json:"one,omitempty"`
+	Many  []DeepItem          `json:"many,omitempty"`
+	Named map[string]DeepItem `json:"named,omitempty"`
+	Maybe opt.Of[DeepItem]    `json:"maybe,omitempty"`
+}
+
+type DeepBase struct {
+	Base string `json:"base,omitempty"`
+}
+
+type DeepItem struct {
+	Task string `json:"task,omitempty" maxLength:"5"`
+	Size int64  `json:"size,omitempty"`
+}
+
+// AddDeepRoute adds a route that tells what it decoded, at POST /api/_test/deep.
+func AddDeepRoute(h http.Handler, got *Deep) {
+	type input struct{ Body Deep }
+	register(h.(*handler).server, open, huma.Operation{
+		OperationID: "test-deep", Method: http.MethodPost, Path: "/api/_test/deep", MaxBodyBytes: 2000,
+	}, func(_ context.Context, in *input) (*struct{}, error) {
+		*got = in.Body
+		return nil, nil
+	})
 }
 
 // AddTestRoutes adds a changing route of each access to New's handler, at /api/_test/<access>; it answers with the
