@@ -4,6 +4,9 @@ import (
 	"bytes"
 	"encoding/json"
 	"io"
+	"mime"
+	"strings"
+	"unicode/utf8"
 
 	"github.com/danielgtaylor/huma/v2"
 	"github.com/danielgtaylor/huma/v2/adapters/humago"
@@ -12,18 +15,34 @@ import (
 // onlyKnownKeys is for the whole API: it drops every key of a JSON body that isn't exactly a property's name, before
 // the body is validated and decoded, so both see the same. The Python backend ignores such keys. Go's JSON would take
 // "PIN" for "pin" (and "ſ" for "s"), and Huma refuses unknown and repeated keys.
+//
+// A body that isn't said to be JSON, or isn't UTF-8, counts as none, and so is a 422 as in Python. Huma would take one
+// without a type for JSON, and Go's JSON puts other characters in place of what isn't UTF-8.
 func (s *server) onlyKnownKeys(ctx huma.Context, next func(huma.Context)) {
 	if schema := bodySchema(ctx.Operation()); schema != nil {
 		r, _ := humago.Unwrap(ctx)
+		isJSON := saysJSON(r.Header.Get("Content-Type"))
+		// Else Huma's answer is a 415
+		r.Header.Set("Content-Type", "application/json")
 		r.Body = &knownKeysBody{
 			ReadCloser: r.Body,
 			limit:      ctx.Operation().MaxBodyBytes,
 			clean: func(body []byte) []byte {
+				if !isJSON || !utf8.Valid(body) {
+					return nil
+				}
 				return knownKeys(s.api.OpenAPI().Components.Schemas, schema, body)
 			},
 		}
 	}
 	next(ctx)
+}
+
+// saysJSON tells whether this Content-Type is JSON: application/json or application/<any>+json, as FastAPI has it.
+func saysJSON(contentType string) bool {
+	// A type with a parameter that can't be read is still that type
+	kind, _, _ := mime.ParseMediaType(contentType)
+	return kind == "application/json" || strings.HasPrefix(kind, "application/") && strings.HasSuffix(kind, "+json")
 }
 
 // bodySchema is what an operation's JSON body must be, nil if it takes none.
