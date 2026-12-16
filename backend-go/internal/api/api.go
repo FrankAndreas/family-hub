@@ -79,6 +79,7 @@ func New(deps Deps) http.Handler {
 	s.registerKeys()
 	s.registerTiles()
 	s.registerSession()
+	s.registerWall()
 	s.registerApps()
 	s.registerGate()
 	return &handler{unrouted(mux), s}

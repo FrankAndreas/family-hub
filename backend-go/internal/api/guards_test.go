@@ -65,7 +65,7 @@ func TestGuardsComeBeforeTheBody(t *testing.T) {
 			case "open":
 				allowed("nobody", nobody)
 				return
-			case "home":
+			case "home", "wall":
 				refused("outside", nobody, 403, "login_at_home_only", mama)
 				allowed("nobody", nobody)
 				return
@@ -208,7 +208,7 @@ func TestEveryRouteSaysWhoMayUseIt(t *testing.T) {
 		case "open":
 			openNow = append(openNow, name)
 			continue
-		case "home":
+		case "home", "wall":
 			headers, status, code = apitest.Tunnel, 403, "login_at_home_only"
 		case "gate":
 			path := parameter.ReplaceAllString(route.Path, "1")
