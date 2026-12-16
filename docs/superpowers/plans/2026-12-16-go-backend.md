@@ -2,7 +2,7 @@
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
-**Goal:** A Go backend for family-hub that replaces the Python one without anyone being logged out, and the seven other repositories testing against the hub's published image.
+**Goal:** A Go backend for family-hub that replaces the Python one with people, PINs and app access unchanged, and the seven other repositories testing against the hub's published image.
 
 **Architecture:** `backend-go/` next to the untouched Python backend: Huma on `net/http`, sqlc over SQLite. `auth` knows tokens, cookies and who is asking; `pins`, `links`, `mailer` and `cloudflare` serve it; `family` holds the rules for people and tiles; `wall` the screen on the wall; `api` only routes. Wall photos use the shared module's `pictures`, extended first.
 
@@ -312,7 +312,7 @@ func (m *Mailer) Wait(ctx context.Context) bool
 
 - [ ] **Step 1:** `test-parity.sh`. Exceptions, each with its reason: `test_migration_matches_models`, `test_migration_logs_everyone_out`, `test_a_failing_migration_leaves_nothing_behind` (Alembic's steps), the `draft` test (Pillow), and those of `test_client.py` that test only the Python client. Run → `parity ok: 222 Python tests`.
 - [ ] **Step 2:** `contract_session.py`: every route as two parents, a child, an outside visitor, an app at home and outside, and the gate. Every refusal code in the routes. Cookies are compared by attribute, tokens by claims (`jti`, `sid`, `rev` by pattern, `exp` ± 5 s), photos by size ± 1 px and colour profile, 422 by status. A fake Cloudflare runs on `https://localhost:<port>` with a certificate of its own, given to both backends by `SSL_CERT_FILE`; the planner is `fake-planner.mjs`; mails go to `MAIL_OUTBOX`. Open-Meteo isn't called. Run `scripts/contract-check.sh` → no differences beyond the named exceptions.
-- [ ] **Step 3: crossing over.** The script stops both and swaps their data folders. Then in each: the browser from before is still logged in and may still manage; a lock is still on, and a known browser still passes it; an open reset link works once; a login ended before stays ended; a login made after the swap is valid after swapping back. Run → no differences.
+- [ ] **Step 3: crossing over.** The script stops both and swaps their data folders. Then in each: people, tiles, app access and wall settings read the same; everyone can log in with their PIN; a lock is still on; a login ended before stays ended. Whether an old login is still valid is reported, not required (Andreas, 2026-12-16: logging in again after the switch is fine). Run → no differences.
 - [ ] **Step 4:** Browser tests: `E2E_BACKEND=go` runs the runtime image (`E2E_IMAGE`, built unless given) on the host network, with the planner and the photos; the default stays Python with `serve.py`. CI runs both as a matrix. Run both locally → all pass.
 - [ ] **Step 5:** `measure-memory.sh` → note both values in the PR.
 - [ ] **Step 6:** Commit `test(go): parity, contract check, crossing over and browser tests against both backends`.

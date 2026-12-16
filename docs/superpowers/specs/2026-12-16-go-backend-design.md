@@ -15,7 +15,8 @@ count for all of them; a mistake in it locks the family out of all of them.
 
 - A Go backend that is a drop-in replacement: same API, SQLite file, signing key, cookies and environment. The frontend
   and the hub's browser tests work unchanged.
-- The switch logs nobody out, in either direction.
+- People, PINs, app access and settings survive the switch, in either direction. Having to log in once more after it is
+  fine (Andreas, 2026-12-16); ordinary restarts and updates keep logins, as today.
 - The other seven repositories test against the hub's published image, so no CI needs the hub's Python.
 - At the end the Python backend is gone and the Go backend has the plain name.
 
@@ -74,8 +75,8 @@ All routes, with methods, status codes, error codes, JSON fields, missing-or-`nu
 
 - **Signing key:** the same `data/signing-key.pem` (PKCS8, mode 0600, made only when missing) and the same `kid`. A key file
   that can't be read stops the start; it is never replaced.
-- **Tokens:** EdDSA only, same claims (`iss`, `sub` as text, `ver`, `exp`, `rev`, `typ`, `jti` or `sid`). A token from either
-  backend is valid in the other.
+- **Tokens:** EdDSA only, same claims (`iss`, `sub` as text, `ver`, `exp`, `rev`, `typ`, `jti` or `sid`). Both
+  backends sign with the same key, so logins normally survive the switch; that isn't a requirement.
 - **Cookies:** same names, domain, path, lifetime, `SameSite`, `Secure`, `HttpOnly`. **When a browser sends two cookies of one
   name, the last counts**, as in Python; Go's own `r.Cookie` takes the first.
 - **Cloudflare tokens:** RS256 only; `exp`, `aud` and `iss` required; the tile's own audience where it has one; keys kept for
@@ -141,8 +142,8 @@ commands for a lost PIN.
 - Each of the hub's Python tests gets a Go counterpart or a written reason, enforced in CI by the parity check.
 - **Contract check:** one scripted session against both backends, comparing values, not shapes: a parent, a child, a second
   parent, an outside visitor, an app, the gate, the wall. Exceptions are named one by one.
-- **Crossing over:** log in with Python, continue with Go on the same data folder, and back: logins, known browsers, locks,
-  open links and "Log out" all hold.
+- **Crossing over:** log in with Python, continue with Go on the same data folder, and back: people, PINs, app access and wall
+  settings are there, a lock still holds, and a login ended with "Log out" stays ended. Logins needn't survive.
 - **The fakes:** the Go hub is compared with the Python fake and the Go fake, so neither drifts from the real hub.
 - **Browser tests** run against both backends in CI until Python is deleted. `e2e/serve.py` (cheap hashes, fake planner,
   two photos) is replaced for Go by the real image, a small Node planner and ready-made photos.
