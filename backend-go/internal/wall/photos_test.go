@@ -382,7 +382,9 @@ func TestBrokenPhotoNotDecodedAgain(t *testing.T) {
 	}
 }
 
-// Only a photo that can't be read is bad for good: after any other trouble (libvips, the disk) it is tried again.
+// Only what Fit calls unreadable is bad for good: after any other error it is tried again. The errors here are made up:
+// the real Fit says unreadable of a file without read permission too, and that photo stays hidden until a restart or a
+// change of the file, as in Python.
 func TestAPhotoIsTriedAgainAfterAnyOtherTrouble(t *testing.T) {
 	f := newFrame(t)
 	f.photo("sub/a.jpg")

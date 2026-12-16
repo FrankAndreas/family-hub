@@ -2,6 +2,7 @@
 // (scripts/contract-check.sh): /api/events and /api/calendars for the wall, with invented events. Today has a long title,
 // tomorrow more events than fit, as the fake planner in serve.py. It must be asked for today and tomorrow in this
 // machine's time zone; anything else is a 400.
+// It listens on this machine alone (127.0.0.1). ALSO_AT: a further address, for a hub in a container: its network's gateway.
 // PORT: another port than 8111. EXTRA_EVENTS=1: also events of every other sort, for the contract check.
 import http from 'node:http';
 
@@ -49,7 +50,7 @@ const extraEvents = () => [
     event('<b>Zahnarzt</b> & "Co"', at(0, 9), at(0, 10), { location: 'Beispielweg 1', description: 'geheim' }),
 ];
 
-http.createServer((request, response) => {
+function answer(request, response) {
     const url = new URL(request.url, 'http://localhost');
     const extra = process.env.EXTRA_EVENTS === '1';
     let status = 200, body;
@@ -59,4 +60,6 @@ http.createServer((request, response) => {
         body = extra ? [...events(), ...extraEvents()] : events();
     else [status, body] = [400, { detail: 'not what the hub asks' }];
     response.writeHead(status, { 'Content-Type': 'application/json' }).end(JSON.stringify(body));
-}).listen(PORT, '127.0.0.1');
+}
+
+for (const address of ['127.0.0.1', process.env.ALSO_AT].filter(Boolean)) http.createServer(answer).listen(PORT, address);

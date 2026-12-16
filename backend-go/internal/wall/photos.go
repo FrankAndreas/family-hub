@@ -61,8 +61,10 @@ type Photos struct {
 	found   map[string]string
 	scanned time.Time
 	// failed are the photos that can't be read, by their cache key: a replaced file has a new one and is tried again.
+	// Package pictures says that of every file it can't open or read, also of one this process has no right to: giving the
+	// right back changes no key, so such a photo stays hidden until a restart, as in Python.
 	failed map[string]bool
-	// troubled are the photos whose scaling failed for any other reason, by their cache key: each is logged once until it
+	// troubled are the photos whose scaling failed for any other reason (writing the result, say), by their cache key: each is logged once until it
 	// succeeds, and tried again at every request.
 	troubled map[string]bool
 	// cacheBroken: the cache takes no files, which is logged once until it does again.

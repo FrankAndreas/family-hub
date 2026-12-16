@@ -5,7 +5,8 @@ import { OUTBOX, PYTHON as python } from './tests/helpers';
 // The tests start their own backend (fresh SQLite database, Admin PIN 1111) and frontend on ports of their own, so a
 // dev server on 8000/5173 and its data are never touched. E2E_PYTHON: the Python with the backend's packages.
 // E2E_BACKEND=go tests the Go backend (backend-go/) instead of the Python one: its runtime image (E2E_IMAGE, built from
-// backend-go/Dockerfile unless given) runs on the host network, as the host user, with the data folder mounted.
+// backend-go/Dockerfile unless given) runs as the host user, with the data folder mounted. Its port is published on
+// 127.0.0.1 alone: the Admin PIN is known, so nobody else on the network may reach it.
 export const BACKEND = 'http://localhost:8110';
 export const FRONTEND = 'http://localhost:3110';
 const PLANNER = 'http://127.0.0.1:8111';
@@ -46,15 +47,19 @@ const container = 'hub-e2e-backend-go';
 const image = process.env.E2E_IMAGE || 'family-hub-backend-go:e2e';
 const build = process.env.E2E_IMAGE ? '' : `docker build -q -t ${image} "${path.resolve(__dirname, '..', 'backend-go')}" >/dev/null && `;
 // The container has no time zone of its own: the wall's "today" must be the browser's and the planner's
-const goEnv = { ...backendEnv, TZ: process.env.TZ || Intl.DateTimeFormat().resolvedOptions().timeZone };
+const goEnv: Record<string, string> = {
+    ...backendEnv, PLANNER_URL: 'http://host.docker.internal:8111', TZ: process.env.TZ || Intl.DateTimeFormat().resolvedOptions().timeZone,
+};
 const goBackend = {
     // exec: Playwright's SIGTERM reaches docker run, which stops the container (--rm removes it); a container left over
     // from an aborted run is removed first
     command: `docker rm -f ${container} >/dev/null 2>&1; ${fresh} && ${build}`
-        + `exec docker run --rm --name ${container} --network host --user "$(id -u):$(id -g)" `
+        + `exec docker run --rm --name ${container} -p 127.0.0.1:8110:8000 --user "$(id -u):$(id -g)" `
+        // This machine as Docker's default network sees it, where the planner listens too. And no request may leave it
+        + '--add-host host.docker.internal:host-gateway --add-host api.open-meteo.com:127.0.0.1 --add-host api.resend.com:127.0.0.1 '
         + `-v "${data}:${data}" -v "${photos}:${photos}:ro" `
         + Object.keys(goEnv).map(name => `-e ${name} `).join('')
-        + `${image} serve --port 8110`,
+        + image,
     cwd: __dirname,
     url: `${BACKEND}/health`,
     env: goEnv,
@@ -64,7 +69,7 @@ const goBackend = {
     timeout: process.env.E2E_IMAGE ? 60_000 : 900_000,
 };
 const planner = {
-    command: 'node fake-planner.mjs',
+    command: "ALSO_AT=$(docker network inspect bridge -f '{{(index .IPAM.Config 0).Gateway}}') exec node fake-planner.mjs",
     cwd: __dirname,
     url: `${PLANNER}/health`,
     reuseExistingServer: false,

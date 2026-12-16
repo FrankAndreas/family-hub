@@ -1,22 +1,41 @@
 """The contract check's API session (scripts/contract-check.sh starts the stand-ins and both backends, then runs this, a
 mode at a time):
 
-  fakes    runs until it is stopped: Cloudflare Access and Open-Meteo on https://localhost with a certificate made here,
-           and the proxy both backends use for every other address. It lets nothing out: only Open-Meteo's name leads
-           somewhere, to the stand-in, and every address asked for is written down
-  session  the same session against each backend on fresh data; compares the answers, the mails, what was asked of the
-           weather and at last the databases. Then keeps what `swapped` needs
+  fakes    runs until it is stopped: Cloudflare Access, Open-Meteo and Resend with a certificate made here, and the proxy
+           both backends use for every address. It lets nothing out: only these names and the planner's lead somewhere, to
+           the stand-ins; every request is written down, any other address is refused
+  session  the same session against each backend on fresh data; compares the answers, the mails, the requests to
+           other servers and at last the databases. Then keeps what `swapped` needs
   swapped  each backend runs on the other's data: people, tiles, app access and wall settings are the same, everyone
-           logs in with their PIN, a lock is still on, an ended login stays ended, and each reads the other's key and tokens
+           logs in with their PIN (but the one with a blank name, who never can), a lock is still on, an ended login stays
+           ended, and each reads the other's key and tokens
+  mails    the hub sends its mails instead of writing them to a file: to the stand-in, through the proxy
   bare     the hub without mails, photos, Cloudflare and public address, in German, with a planner that can't be reached;
            at last with a broken database. Then checks that all modes together met every route and every refusal code
 
 Compared are the status, all headers but IGNORED_HEADERS, cookies by their attributes and the body (JSON by its values,
-0 is not False and 1 not 1.0). A login's token is compared by its claims: `jti` and `sid` are numbered in the order they
-appear (so a renewed login must keep its own), `rev` must be new each time, `exp` may be off by 5 s, the signature must be
-the published key's. Photos are compared by size (± 1 px), corner colours and colour profile; a 422 by its status.
-The answers that differ on purpose are in ALLOWED, those the owner has yet to decide about in UNDECIDED: each for named
-steps, with exactly these two answers. Nothing here reads backend/data; all people are invented.
+0 is not False and 1 not 1.0); the mails; the requests to other servers with all their headers and bodies (`mails` sends
+one mail of each kind in each language, to a stand-in for Resend); and all rows of the databases. The answers that differ
+on purpose are in ALLOWED, those the owner has yet to decide about in UNDECIDED: each for named steps, with exactly these
+two answers; one that no longer occurs fails the check. STORED and ASKED are the same for the databases and the requests.
+Nothing here reads backend/data; all people are invented.
+
+Not compared, or not exactly:
+  - a 422 only by its status and that its detail is a list; Go's must not repeat what was sent
+  - the content length of JSON (it must be right, the spaces may differ; a HEAD's isn't looked at), and the values of a
+    photo's ETag and Last-Modified where both have them
+  - login tokens by their claims: `jti` and `sid` are numbered in the order they appear (so a renewed login must keep its
+    own), `rev` must be new each time, `exp` may be off by 5 s, the signature must be the published key's
+  - other secrets (devices, the tokens in links) only by their form; a cleared cookie's Expires only by being over
+  - photos by format, size (± 1 px), four corner colours (± 12 of 255), colour profile and that no metadata is left; their
+    ids in any order, which is random
+  - a time in an answer only by lying within this check; the minutes of the lock that began before the swap by being 1 to 15
+  - in the databases: PINs by their hash's kind and cost, other hashes and a login's jti by their form (not which login it
+    is of), times by lying within the last hour, the end of an ended login by the hour, `locked_until` rounded up to 15
+    minutes
+  - the texts of the mails in the file, their recipients and subjects; sender, HTML and the request only of those sent
+  - the order in which a request's headers come, and connections themselves (TLS, reuse)
+  - the logs, which are only searched for secrets
 """
 
 import argparse
@@ -32,6 +51,7 @@ import socket
 import sqlite3
 import ssl
 import sys
+import threading
 import time
 from collections import Counter
 from datetime import datetime, timedelta, timezone
@@ -46,8 +66,10 @@ from PIL import Image, ImageCms
 DIFFERENT = 3  # the exit status when answers differ; 1 is Python's for a crash
 ROOT = Path(__file__).resolve().parent.parent
 HOST = "home.local.example.org"
-TEAM = "localhost:8123"
-METEO = "api.open-meteo.com"
+# The names of the stand-ins: only the proxy knows where they are
+TEAM, METEO, RESEND, PLANNER = "team.example.org", "api.open-meteo.com", "api.resend.com", "planner.example.org"
+PYTHON_AGENT = f"Python-urllib/{sys.version_info.major}.{sys.version_info.minor}"
+RESEND_KEY = "re_invented_for_the_contract_check"
 AUDIENCE, CHAT_AUDIENCE = "a" * 64, "c" * 64
 APP = {"X-Requested-With": "hub"}
 TUNNEL = {"Cf-Connecting-Ip": "203.0.113.7"}
@@ -66,7 +88,7 @@ def make_certificate(state):
         x509.CertificateBuilder().subject_name(name).issuer_name(name).public_key(key.public_key())
         .serial_number(x509.random_serial_number())
         .not_valid_before(now - timedelta(hours=1)).not_valid_after(now + timedelta(days=1))
-        .add_extension(x509.SubjectAlternativeName([x509.DNSName("localhost"), x509.DNSName(METEO)]), False)
+        .add_extension(x509.SubjectAlternativeName([*(x509.DNSName(host) for host in (TEAM, METEO, RESEND))]), False)
         .add_extension(x509.BasicConstraints(ca=True, path_length=None), True)
         .sign(key, hashes.SHA256())
     )
@@ -78,8 +100,7 @@ def pem(key):
     return key.private_bytes(serialization.Encoding.PEM, serialization.PrivateFormat.PKCS8, serialization.NoEncryption())
 
 
-def fakes(state, proxy_port):
-    tls_port = int(TEAM.split(":")[1])
+def fakes(state, tls_port, planner_port, proxies):
     make_certificate(state)
     key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
     (state / "cloudflare-key.pem").write_bytes(pem(key))
@@ -102,24 +123,39 @@ def fakes(state, proxy_port):
         def log_message(self, *args):
             pass
 
+    def noted(handler, url):
+        """The whole request; returns its body."""
+        body = handler.rfile.read(int(handler.headers.get("Content-Length") or 0)).decode()
+        headers = {}
+        for name, value in handler.headers.items():
+            headers[name.lower()] = f"{headers[name.lower()]} | {value}" if name.lower() in headers else value
+        note({"method": handler.command, "url": url, "headers": headers, "body": body})
+
+    def send(handler, status, data):
+        handler.send_response(status)
+        handler.send_header("Content-Type", "application/json")
+        handler.send_header("Content-Length", str(len(data)))
+        handler.end_headers()
+        handler.wfile.write(data)
+
     class Servers(Quiet):
         def do_GET(self):
             host = self.headers["Host"]
-            note({"host": host, "path": self.path, "agent": self.headers.get("User-Agent"), "referer": self.headers.get("Referer")})
+            noted(self, f"https://{host}{self.path}")
             answer = {(TEAM, "/cdn-cgi/access/certs"): {"keys": [jwk], "public_certs": []}}.get((host, self.path))
             if host == METEO and self.path.startswith("/v1/forecast?"):
                 answer = weather
-            data = json.dumps(answer or {}).encode()
-            self.send_response(200 if answer else 404)
-            self.send_header("Content-Type", "application/json")
-            self.send_header("Content-Length", str(len(data)))
-            self.end_headers()
-            self.wfile.write(data)
+            send(self, 200 if answer else 404, json.dumps(answer or {}).encode())
+
+        def do_POST(self):
+            noted(self, f"https://{self.headers['Host']}{self.path}")
+            known = (self.headers["Host"], self.path) == (RESEND, "/emails")
+            send(self, 200 if known else 404, b'{"id": "invented"}' if known else b"{}")
 
     class Proxy(Quiet):
         def do_CONNECT(self):
-            note({"connect": self.path})
-            if self.path != f"{METEO}:443":
+            if self.path not in (f"{TEAM}:443", f"{METEO}:443", f"{RESEND}:443"):
+                note({"refused": self.path})
                 self.send_error(403)
                 return
             with socket.create_connection(("127.0.0.1", tls_port)) as there:
@@ -136,19 +172,27 @@ def fakes(state, proxy_port):
                         return
 
         def do_GET(self):
-            note({"plain": self.path})
-            self.send_error(403)
+            if not self.path.startswith(f"http://{PLANNER}/"):
+                note({"refused": self.path})
+                self.send_error(403)
+                return
+            noted(self, self.path)
+            planner = http.client.HTTPConnection("127.0.0.1", planner_port, timeout=10)
+            planner.request("GET", self.path.removeprefix(f"http://{PLANNER}"))
+            answer = planner.getresponse()
+            send(self, answer.status, answer.read())
+            planner.close()
 
-        do_POST = do_GET
+        def do_POST(self):
+            note({"refused": self.path})
+            self.send_error(403)
 
     context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
     context.load_cert_chain(state / "ca.pem", state / "tls-key.pem")
     servers = http.server.ThreadingHTTPServer(("127.0.0.1", tls_port), Servers)
     servers.socket = context.wrap_socket(servers.socket, server_side=True)
-    import threading
-
-    threading.Thread(target=servers.serve_forever, daemon=True).start()
-    http.server.ThreadingHTTPServer(("127.0.0.1", proxy_port), Proxy).serve_forever()
+    for server in (servers, *(http.server.ThreadingHTTPServer((host, int(port)), Proxy) for host, port in (p.split(":") for p in proxies))):
+        threading.Thread(target=server.serve_forever).start()
 
 
 def asked_outside(state):
@@ -262,13 +306,15 @@ def claims_of(token):
 class Session:
     """One backend's run: every answer is recorded under its step's name."""
 
-    def __init__(self, port, data, state, outbox):
-        self.port, self.data, self.state, self.outbox = port, data, state, outbox
+    def __init__(self, host, port, data, state, outbox):
+        """outbox: the file this backend writes its mails to; None: it sends them, to the stand-in."""
+        self.host, self.port, self.data, self.state, self.outbox = host, port, data, state, outbox
+        self.asked_before = len(asked_outside(state))
         self.records, self.secrets, self.mails_read = [], set(), 0
 
     def raw(self, method, path, body=None, headers=None):
         """(status, headers as pairs, body): the headers are sent as they are, also two of one name."""
-        connection = http.client.HTTPConnection("127.0.0.1", self.port, timeout=60)
+        connection = http.client.HTTPConnection(self.host, self.port, timeout=60)
         try:
             pairs = list((headers or {}).items()) if isinstance(headers, dict) else list(headers or [])
             names = {k.lower() for k, _ in pairs}
@@ -354,7 +400,13 @@ class Session:
 
     # Mails
     def mails(self):
+        if self.outbox is None:
+            return [json.loads(a["body"]) for a in self.asked() if a["url"] == f"https://{RESEND}/emails"]
         return [json.loads(line) for line in self.outbox.read_text().splitlines()] if self.outbox.exists() else []
+
+    def asked(self):
+        """What this backend asked other servers for, if the other one did nothing since this began."""
+        return [a for a in asked_outside(self.state)[self.asked_before:] if "url" in a]
 
     def link(self, page):
         """The token in the next mail, which must be for this page."""
@@ -456,6 +508,9 @@ def run(s, cloudflare):
         ("as a form", b"name=X&pin=1234", "application/x-www-form-urlencoded"), ("as text", b'{"name": "Pat", "pin": "2746"}', "text/plain"),
         ("no content type", b'{"name": "Pat", "pin": "2746"}', None), ("not UTF-8", b'{"name": "Pat\xff", "pin": "2746"}', "application/json"),
         ("with a charset", b'{"name": "Pat", "pin": "2746"}', "application/json; charset=utf-8"),
+        ("two charsets", b'{"name": "Pat", "pin": "2746"}', "application/json; charset=utf-8; charset=us-ascii"),
+        ("in UTF-16", '{"name": "Pat", "pin": "2746"}'.encode("utf-16"), "application/json"),
+        ("with a byte order mark", b'\xef\xbb\xbf{"name": "Pat", "pin": "2746"}', "application/json"),
         ("a key twice", b'{"name": "First", "name": "Pat", "pin": "2746"}', "application/json"),
         ("key in other letters", b'{"Name": "Pat", "pin": "2746"}', "application/json"),
         ("half a character", b'{"name": "X\\ud800", "pin": "2746"}', "application/json"),
@@ -705,6 +760,10 @@ def tiles(s, cloudflare, people, pat, sam, kim, lou):
         call(f"order: {step}", "PUT", "/api/tiles/order", order, who=sam)
     for path in ("/api/tiles/abc", "/api/tiles/0", "/api/tiles/-1", "/api/tiles/99999999999999999999", "/api/tiles/1.5"):
         call(f"delete {path}", "DELETE", path, who=sam)
+    # One that nobody uses goes, with its people's access
+    unused = call("add tile: unused", "POST", "/api/tiles", TILE | {"app_key": "unused", "people": [people["Pat"], people["Kim"]]}, who=pat)["id"]
+    call("delete tile: unused", "DELETE", f"/api/tiles/{unused}", who=pat)
+    call("delete tile: gone", "DELETE", f"/api/tiles/{unused}", who=pat)
     for name, browser in (("Pat", pat), ("Sam", sam), ("Kim", kim), ("Lou", lou)):
         call(f"tiles as {name}", "GET", "/api/tiles", who=browser)
     for name in ("pat", "kim"):
@@ -976,7 +1035,7 @@ class Normaliser:
             out["photo"] = record["photo"]
         elif record["status"] == 422:
             out["body"] = "<of a 422>"
-            if not isinstance(body, dict) or "detail" not in body:
+            if not isinstance(body, dict) or not isinstance(body.get("detail"), list):  # the pages tell it by the list
                 out["body"] = body
         elif record["path"] in ("/api/keys", "/.well-known/jwks.json") and record["status"] == 200:
             keys = [k | {name: "<the published key's>" for name in ("x", "kid") if k.get(name) == self.jwk[name]} for k in body["keys"]]
@@ -1017,14 +1076,18 @@ def differences(a, b, path=""):
     return [(path, a, b)]
 
 
-def leaks(records):
-    """Where a 422 repeats what was sent."""
+def bad_422s(records):
+    """Where a 422's detail is no list, or repeats what was sent: texts of three letters or more, numbers of three digits."""
     found = []
     for record in records:
         if record["status"] == 422:
-            for value in re.findall(r'"([^"]{4,})"(?!\s*:)', record["sent"]):  # the values, not the keys
-                if value in record["answer"]:
-                    found.append(f"{record['step']}: {value!r}")
+            body = record["body"]
+            if not isinstance(body, dict) or not isinstance(body.get("detail"), list):
+                found.append(f"{record['step']}: its detail is no list")
+            sent = re.findall(r'"([^"]{3,})"(?!\s*:)', record["sent"]) + re.findall(r"\d{3,}", record["sent"])  # values, not keys
+            for value in sent:
+                if re.search(rf"(?<!\w){re.escape(value)}(?!\w)", record["answer"]):
+                    found.append(f"{record['step']}: repeats {value!r}")
     return found
 
 
@@ -1093,45 +1156,42 @@ ALLOWED = {
         "/photo": ({"format": "JPEG", "mode": "RGB", "size": [400, 300], "corners": SEEN, "metadata": False, "profile": hashlib.sha256().hexdigest()}, NOTHING),
     } | PHOTO_HEADERS),
     "the gate's 500 is JSON (accepted)": {"broken: GET /api/apps/chat/forward-auth": BROKEN_500},
-}
-# Differences found by this check that the owner has yet to decide about; they are printed every time
-UNDECIDED = {
-    "a photo has no ETag and Last-Modified (Python's change each time it is served, so no browser could use them)": {
+    "a photo has no ETag and Last-Modified (Python's change each time it is served, so no browser could use them) (accepted)": {
         step: PHOTO_HEADERS for step in [SMALL + who for who in AT_HOME]
         + [f"photo: {name}{again}" for name in ("turned", "large", "small", "grey", "cmyk", "webp", "transparent") for again in ("", " again")]
         + ["crossed: photo turned", "crossed: photo small", "photo: part of it"]
     },
-    "a part of a photo (Range) can't be asked for: the whole one comes": {"photo: part of it": {
+    "a part of a photo (Range) can't be asked for: the whole one comes (accepted)": {"photo: part of it": {
         "/status": (206, 200), "/body": ("<100 bytes>", NOTHING), "/headers/content-length": ("100", True), "/headers/content-range": ("bytes 0-99/2928", NOTHING),
         "/photo": (NOTHING, {"format": "JPEG", "mode": "RGB", "size": [300, 200], "corners": SEEN, "metadata": False, "profile": hashlib.sha256().hexdigest()}),
     }},
-    "a photo in print colours (CMYK) without a profile looks less glaring": twice("cmyk", corners(
+    "a photo in print colours (CMYK) without a profile looks less glaring (accepted)": twice("cmyk", corners(
         [[200, 30, 30], [30, 160, 60], [31, 60, 200], [220, 200, 41]], [[200, 64, 60], [30, 115, 91], [62, 60, 128], [220, 180, 66]])),
-    "any other 500 is JSON as well": {
+    "any other 500 is JSON as well (accepted)": {
         f"broken: {what}": BROKEN_500 for what in ("GET /api/people/public", "GET /api/me", "GET /api/session", "POST /api/login")
     },
-    "a number far too large in a path is a 422 (Python: a 500)": {
+    "a number far too large in a path is a 422 (Python: a 500) (accepted)": {
         "delete /api/tiles/99999999999999999999": TOO_LARGE, "change 99999999999999999999: no such person": TOO_LARGE,
     },
-    "a number in a path is digits alone: '1.0' and ' 1' are a 422": {
+    "a number in a path is digits alone: '1.0' and ' 1' are a 422 (accepted)": {
         f"change {path}: no such person": answers(detail("other_parent"), INVALID, (403, 422)) for path in ("1.0", "%201")
     },
-    "a whole number written with .0 is no whole number": {
+    "a whole number written with .0 is no whole number (accepted)": {
         "add tile: numbers with .0": answers(detail("app_key_taken"), INVALID, (409, 422)), "wall: save number with .0": answers(WALL, INVALID, (200, 422)),
     },
-    "whole degrees are answered as 47, not 47.0 (the same number in JavaScript)": {
+    "whole degrees are answered as 47, not 47.0 (the same number in JavaScript) (accepted)": {
         "wall: save place as numbers": {"/body/latitude": (47.0, 47), "/body/longitude": (8.0, 8)},
     },
-    "half a character (\\ud800) becomes U+FFFD (Python: a 500)": {
+    "half a character (\\ud800) becomes U+FFFD (Python: a 500) (accepted)": {
         "add: half a character": BROKEN_500 | answers("Internal Server Error", detail("name_taken"), (500, 409)),
     },
-    "a body that isn't UTF-8 is a 422 (Python: a 400)": {
+    "a body that isn't UTF-8 is a 422 (Python: a 400) (accepted)": {
         "add: not UTF-8": answers(detail("There was an error parsing the body"), INVALID, (400, 422)),
     },
-    "a body above 1 MB is a 413": {"add: two megabytes": {
+    "a body above 1 MB is a 413 (accepted)": {"add: two megabytes": {
         "/status": (409, 413), "/body/detail": ("name_taken", "request body is too large limit=1048576 bytes"),
     }},
-    "a login whose ver claim is a text isn't one (only the hub's own key could make it)": {
+    "a login whose ver claim is a text isn't one (only the hub's own key could make it) (accepted)": {
         "token: version as text, as cookie": {"/status": (200, 401)} | paths_of(
             {"body": {
                 "id": 2, "name": "Pat", "email": "pat@example.org", "email_pending": None, "role": "PARENT", "active": True, "color": "#00aa11",
@@ -1141,15 +1201,20 @@ UNDECIDED = {
             {"body": {"valid": True, "renew": False, "person": {"id": 2, "name": "Pat", "role": "PARENT", "color": "#00aa11", "language": "en", "theme": "aurora"}}},
             {"body": {"valid": False, "person": None}}),
     },
-    "a 405 names all methods there are in Allow": {"first: DELETE /api/me": {"/headers/allow": ("GET", "GET, PATCH")}},
-    "a slash written as %2F doesn't split a path: both 404, with another code": {
+    "JSON is UTF-8 without a byte order mark, and its type names no two charsets: else a 422 (accepted)": {
+        f"add: {step}": answers(detail("name_taken"), INVALID, (409, 422)) for step in ("two charsets", "in UTF-16", "with a byte order mark")
+    },
+    "a 405 names all methods there are in Allow (accepted)": {"first: DELETE /api/me": {"/headers/allow": ("GET", "GET, PATCH")}},
+    "a slash written as %2F doesn't split a path: both 404, with another code (accepted)": {
         "people of ch%2Fat": {"/body/detail": ("Not Found", "app_not_found")},
         "photo: '..%2F..%2Fsigning-key.pem'": {"/body/detail": ("Not Found", "photo_not_found")},
     },
 }
+# Differences found by this check that the owner has yet to decide about, as in ALLOWED; they are printed every time
+UNDECIDED = {}
 # As above, but in the database: reason -> {path: (Python's, Go's)}, the paths as patterns
 STORED = {
-    "a new PIN's hash begins with $2a$, Python's with $2b$: the same algorithm, each reads the other's": {r"/people/\d+/pin_hash": ("<bcrypt $2b$12$>", "<bcrypt $2a$12$>")},
+    "a new PIN's hash begins with $2a$, Python's with $2b$: the same algorithm, each reads the other's (accepted)": {r"/people/\d+/pin_hash": ("<bcrypt $2b$12$>", "<bcrypt $2a$12$>")},
     "an ended login is kept for 30 days and an hour from the logout, however old it was (accepted)": {r"/ended_logins/\d+/expires_at": ("<in 720 hours>", "<in 721 hours>")},
     "likewise, a login that was 20 days old (accepted)": {r"/ended_logins/\d+/expires_at": ("<in 240 hours>", "<in 721 hours>")},
 }
@@ -1159,8 +1224,8 @@ def compare(python, go, what, met, earlier=0):
     """Prints how the two runs differ; returns how often beyond ALLOWED and UNDECIDED. met: the named differences met."""
     a, b = normalised(python, earlier), normalised(go, earlier)
     found, seen, steps_of = 0, Counter(), {}
-    for step in a:
-        here = differences(a[step], b.get(step, NOTHING))
+    for step in [*a, *(step for step in b if step not in a)]:
+        here = differences(a.get(step, NOTHING), b.get(step, NOTHING))
         reasons = [reason for group in (ALLOWED, UNDECIDED) for reason, steps in group.items() if step in steps]
         named = {path: pair for group in (ALLOWED, UNDECIDED) for reason, steps in group.items() for path, pair in steps.get(step, {}).items()}
         # Exactly those named: one that is gone isn't what is named either
@@ -1180,8 +1245,8 @@ def compare(python, go, what, met, earlier=0):
         for reason in group:
             if seen[reason]:
                 print(f"  {title} ({seen[reason]}x): {reason}")
-    for step in leaks(go):
-        print(f"FAULT of Go, a 422 repeats what was sent: {step}")
+    for fault in bad_422s(go):
+        print(f"FAULT of Go in a 422: {fault}")
         found += 1
     print(f"{what}: {len(a)} answers compared, {found} difference(s) beyond those named")
     return found
@@ -1223,7 +1288,7 @@ def stored(data):
 
 
 def compare_stored(python, go, what, swapped=False):
-    """swapped: most rows are the other backend's, so the named differences may also stand the other way round."""
+    """Every reason in STORED must occur. swapped: most rows are the other backend's, so the named differences may also stand the other way round."""
     a, b = stored(python), stored(go)
     found, seen = [], Counter()
     for path, x, y in differences(a, b):
@@ -1234,8 +1299,12 @@ def compare_stored(python, go, what, swapped=False):
         else:
             found.append((path, x, y))
             print(f"DIFFERENCE in the database {(path, x, y)}  (path, Python, Go)")
-    for reason, count in seen.items():
-        print(f"  {'on purpose' if '(accepted)' in reason else 'TO BE DECIDED'} ({count}x): {reason}")
+    for reason in STORED:
+        if seen[reason]:
+            print(f"  {'on purpose' if '(accepted)' in reason else 'TO BE DECIDED'} ({seen[reason]}x): {reason}")
+        else:
+            print(f"DIFFERENCE named for the database, but there is none: {reason}")
+            found.append(reason)
     print(f"{what}: {sum(map(len, a.values()))} rows in {len(a)} tables compared, {len(found)} difference(s)")
     return len(found)
 
@@ -1249,6 +1318,74 @@ def compare_mails(python, go):
     return len(found)
 
 
+# What differs in the requests themselves: reason -> {server: {path: (Python's, Go's)}}. All requests to that server have
+# exactly these
+ASKED = {
+    "the planner is told family-hub as User-Agent, as Open-Meteo and Resend are (accepted)": {PLANNER: {"/headers/user-agent": (PYTHON_AGENT, "family-hub")}},
+    "Cloudflare's keys are asked for with the Go library's User-Agent, not Python's": {TEAM: {"/headers/user-agent": (PYTHON_AGENT, "Go-http-client/1.1")}},
+    "Go takes compressed answers and keeps connections open": {
+        server: {"/headers/accept-encoding": ("identity", "gzip"), "/headers/connection": ("close", NOTHING)} for server in (TEAM, METEO, RESEND, PLANNER)
+    },
+}
+# And in a mail's HTML, wherever its text has one
+APOSTROPHE = "an apostrophe in a mail's HTML is written &#39;, not &#x27; (the same character)"
+
+
+def compare_asked(python, go, what):
+    """What the two asked other servers for (the mails sent among it), every header and the body."""
+
+    def comparable(s):
+        out = []
+        for request in s.asked():
+            request = request | {"headers": dict(request["headers"])}
+            if request["headers"].get("content-type") == "application/json":
+                request["body"] = json.loads(re.sub(r"#token=[\w-]{43}(?![\w-])", "#token=<a secret>", request["body"]))
+                if request["headers"].get("content-length") == str(len(s.asked()[len(out)]["body"].encode())):
+                    request["headers"]["content-length"] = "<right>"
+            out.append(request)
+        return out
+
+    a, b = comparable(python), comparable(go)
+    found = 0 if len(a) == len(b) else 1
+    if found:
+        print(f"DIFFERENCE in the number of requests to other servers: {[x['url'] for x in a]} != {[x['url'] for x in b]}")
+    seen = Counter()
+    for x, y in zip(a, b):
+        server = x["url"].split("/")[2]
+        named = {path: pair for servers in ASKED.values() for path, pair in servers.get(server, {}).items()}
+        for path, mine, other in differences(x, y):
+            if path in named and (mine, other) == named.pop(path):
+                continue
+            if (server, path) == (RESEND, "/body/html") and "&#39;" in other and mine.replace("&#x27;", "&#39;") == other:
+                seen[APOSTROPHE] += 1
+                continue
+            print(f"DIFFERENCE in a request to {server} {(path, mine, other)}  (path, Python, Go)")
+            found += 1
+        for path in named:
+            print(f"DIFFERENCE named for requests to {server}, but there is none: {path}")
+            found += 1
+        seen.update(reason for reason, servers in ASKED.items() if server in servers)
+    for reason, count in seen.items():
+        print(f"  {'on purpose' if '(accepted)' in reason else 'TO BE DECIDED'} ({count}x): {reason}")
+    agents = {name: sorted({(r["url"].split("/")[2], r["headers"].get("user-agent")) for r in requests}) for name, requests in (("Python", a), ("Go", b))}
+    for name, pairs in agents.items():
+        print(f"  User-Agents of {name}: {', '.join(f'{server}: {agent}' for server, agent in pairs) or 'nothing asked'}")
+    print(f"{what}: {len(a)} requests to other servers compared, {found} difference(s) beyond those named")
+    return found
+
+
+def mails_sent(s):
+    """One mail of each kind in each language, sent for real: to the stand-in for Resend."""
+    s.call("keys", "GET", "/api/keys")
+    admin = s.login("login", "Admin", ADMIN_PIN)
+    for name, language in (("Zoë & <Co>", "de"), ("Pat", "en")):
+        s.call(f"add {name}", "POST", "/api/people", {"name": name, "pin": PIN, "language": language, "email": f"{language}@example.org"}, who=admin)
+        s.call(f"{name}: confirm the address", "POST", "/api/email-confirm", {"token": s.link("confirm-email")})
+        s.call(f"{name}: forgot the PIN", "POST", "/api/pin-reset", {"name": name})
+        s.call(f"{name}: new PIN", "POST", "/api/pin-reset/confirm", {"token": s.link("reset-pin"), "pin": NEW_PIN})
+    settled(s)
+
+
 # --- crossing over -------------------------------------------------------------------------------------------------
 
 LOCKED, COUNTED = "Noa", "李"
@@ -1260,6 +1397,7 @@ def leave_for_swapped(s, people):
     gone = ended.copy()
     s.call("leave: logout", "POST", "/api/logout", who=ended)
     known = s.login("leave: Noa's browser", LOCKED)
+    known_li = s.login("leave: 李's browser", COUNTED)
     for i in range(5):
         s.login(f"leave: lock Noa {i + 1}", LOCKED, WRONG_PIN)
     for i in range(3):
@@ -1269,7 +1407,7 @@ def leave_for_swapped(s, people):
     confirm = s.link("confirm-email")
     s.call("leave: Pat forgot the PIN", "POST", "/api/pin-reset", {"name": "Pat"})
     s.left = {
-        "pat": pat.cookies, "kim": kim.cookies, "ended": gone.cookies, "known": known.cookies, "confirm": confirm, "reset": s.link("reset-pin"),
+        "pat": pat.cookies, "kim": kim.cookies, "ended": gone.cookies, "known": known.cookies, "known_li": known_li.cookies, "confirm": confirm, "reset": s.link("reset-pin"),
         "people": people, "photos": sorted(p.name for p in (s.data / "photo-cache").iterdir()),
     }
 
@@ -1322,7 +1460,7 @@ def crossed(s, left, before):
     for d in found:
         print(f"      {d}  (path, before the swap, after it)")
     check(f"people, tiles, app access and wall settings are the same, as {len(after) - 3} people see them", not found)
-    check("all of them log in with their PIN", all(v["login"] == 200 for v in after.values() if isinstance(v, dict) and "login" in v))
+    check("all of them log in with their PIN (Noa and 李: below)", all(v["login"] == 200 for v in after.values() if isinstance(v, dict) and "login" in v))
     cached = sorted(p.name for p in (s.data / "photo-cache").iterdir())
     for name in ("turned", "small"):
         call(f"crossed: photo {name}", "GET", f"/api/wall/photos/{photo_id(PHOTOS[name])}")
@@ -1337,6 +1475,15 @@ def crossed(s, left, before):
         s.login(f"crossed: 李, wrong {i + 4}", COUNTED, WRONG_PIN)
     s.login("crossed: 李, right PIN", COUNTED)
     check("wrong PINs from before count on: three and two are a lock", s.status() == 429)
+    s.login("crossed: 李 at the browser known before", COUNTED, who=Browser(hub_device=left["known_li"]["hub_device"]))
+    check("李 logs in with the PIN at the browser known before", s.status() == 200)
+    s.login("crossed: the one with a blank name", "")
+    check("the one with a blank name can't log in, as before the swap: no login takes an empty name", s.status() == 422)
+
+    for path in ("weather", "events"):
+        call(f"crossed: {path}", "GET", f"/api/wall/{path}")
+    call("crossed: through Cloudflare", "GET", "/api/me", headers=Cloudflare(s.state).headers("kim@example.org"))
+    check("the confirmed address from before logs in outside", s.status() == 200)
 
     call("crossed: confirm 李's address", "POST", "/api/email-confirm", {"token": left["confirm"]})
     check("the address link from before works", s.status() == 200)
@@ -1388,48 +1535,71 @@ def bare(s):
 
 
 class Covered:
-    """The routes and refusal codes met so far, kept in the state folder from mode to mode."""
+    """The routes and refusal codes both backends met so far, kept in the state folder from mode to mode."""
 
     def __init__(self, state):
         self.path = state / "covered.json"
-        seen = json.loads(self.path.read_text()) if self.path.exists() else {"routes": {}, "codes": [], "met": []}
-        self.routes, self.codes, self.met = seen["routes"], set(seen["codes"]), set(seen["met"])
-        source = "".join(file.read_text() for file in (ROOT / "backend/app").glob("*.py"))
-        self.all_codes = set(re.findall(r'api_error\([^"]*"([a-z_]+)"', source))
+        seen = json.loads(self.path.read_text()) if self.path.exists() else {"python": [], "go": [], "codes": {}, "met": [], "routes": {}}
+        self.met, self.routes = set(seen["met"]), seen["routes"]
+        self.done, self.codes = {n: set(seen[n]) for n in ("python", "go")}, {n: set(seen["codes"].get(n, [])) for n in ("python", "go")}
+        python = "".join(file.read_text() for file in (ROOT / "backend/app").glob("*.py"))
+        go = "".join(file.read_text() for file in (ROOT / "backend-go/internal").rglob("*.go") if not file.name.endswith("_test.go"))
+        self.all_codes = {
+            "python": set(re.findall(r'api_error\([^"]*"([a-z_]+)"', python)),
+            "go": set(re.findall(r'(?:apierr\.New|\.refuse)\([^"\n]*"([a-z_]+)"', go)),
+        }
+        # Go's own list, which its test suite keeps true
+        self.routes["go"] = (ROOT / "backend-go/internal/api/testdata/routes.txt").read_text().splitlines()
 
-    def note(self, records, python):
+    def note(self, python, go):
         document = json.loads(python.raw("GET", "/openapi.json", headers={"Host": HOST})[2])
-        # /api/tiles/order before /api/tiles/{tile_id}
-        everything = sorted((f"{method.upper()} {path}" for path, methods in document["paths"].items() for method in methods), key=lambda r: r.count("{"))
-        for route in everything:
-            self.routes.setdefault(route, 0)
-        for record in records:
-            for route in everything:
-                if re.fullmatch(re.sub(r"\{\w+\}", "[^/]+", route), f"{record['method']} {record['path']}"):
-                    self.routes[route] += record["status"] != 422
-                    break
-            detail = record["body"].get("detail") if isinstance(record.get("body"), dict) else None
-            code = detail.get("code") if isinstance(detail, dict) else detail
-            if isinstance(code, str):
-                self.codes.add(code)
-        self.path.write_text(json.dumps({"routes": self.routes, "codes": sorted(self.codes), "met": sorted(self.met)}))
+        self.routes["python"] = [f"{method.upper()} {path}" for path, methods in document["paths"].items() for method in methods]
+        for name, s in (("python", python), ("go", go)):
+            # /api/tiles/order before /api/tiles/{tile_id}
+            routes = sorted({plain(route) for route in self.routes[name]}, key=lambda route: route.count("{"))
+            for record in s.records:
+                for route in routes:
+                    if re.fullmatch(route.replace("{}", "[^/]+"), f"{record['method']} {record['path']}"):
+                        # Met is one that did what it is for; the gate also when it sends a page to the login
+                        if 200 <= record["status"] < 300 or record["status"] == 302 and route.endswith("/forward-auth"):
+                            self.done[name].add(route)
+                        break
+                detail = record["body"].get("detail") if isinstance(record.get("body"), dict) else None
+                code = detail.get("code") if isinstance(detail, dict) else detail
+                if isinstance(code, str) and re.fullmatch("[a-z_]+", code):
+                    self.codes[name].add(code)
+        self.path.write_text(json.dumps({
+            "met": sorted(self.met), "routes": self.routes, "codes": {n: sorted(c) for n, c in self.codes.items()},
+        } | {n: sorted(d) for n, d in self.done.items()}))
 
     def missing(self):
         named = {f"{reason}: {step}" for group in (ALLOWED, UNDECIDED) for reason, steps in group.items() for step in steps}
-        gaps = [f"a named difference, {name}" for name in sorted(named - self.met)] + [route for route, count in self.routes.items() if not count] + sorted(self.all_codes - self.codes)
+        routes = {name: {plain(route) for route in found} for name, found in self.routes.items()}
+        gaps = [f"a named difference, {name}" for name in sorted(named - self.met)]
+        for what, there, met in (("route", routes, self.done), ("refusal code", self.all_codes, self.codes)):
+            gaps += [f"{what} {x}, which only one of them has" for x in sorted(there["python"] ^ there["go"])]
+            for name in there:
+                gaps += [f"{what} {x} of {name}" for x in sorted(there[name] - met[name])]
+                gaps += [f"{what} {x}, met, but not in the list of {name}" for x in sorted(met[name] - there[name])]
+            print(f"{len(met['python'] & met['go'] & there['python'])} of {len(there['python'] | there['go'])} {what}s met with both")
         for gap in gaps:
             print(f"NOT MET: {gap}")
-        print(f"{sum(map(bool, self.routes.values()))} of {len(self.routes)} routes and {len(self.all_codes & self.codes)} of "
-              f"{len(self.all_codes)} refusal codes met")
-        return len(gaps) + (not self.routes) + (not self.all_codes)
+        return len(gaps) + (not all(routes.values())) + (not all(self.all_codes.values()))
+
+
+def plain(route):
+    """A route without its parameters' names."""
+    return re.sub(r"\{\w+\}", "{}", route)
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("mode", choices=("photos", "fakes", "session", "swapped", "bare"))
+    parser.add_argument("mode", choices=("photos", "fakes", "session", "swapped", "mails", "bare"))
     parser.add_argument("--state", required=True, type=Path, help="the folder kept between the modes")
-    parser.add_argument("--proxy", type=int, help="fakes: the proxy's port")
-    parser.add_argument("--python", help="<port>:<data folder>:<outbox>")
+    parser.add_argument("--tls", type=int, help="fakes: the port of the stand-ins for servers outside")
+    parser.add_argument("--planner", type=int, help="fakes: the fake planner's port")
+    parser.add_argument("--proxy", action="append", help="fakes: <address>:<port> the proxy listens at")
+    parser.add_argument("--python", help="<host>:<port>:<data folder>:<outbox, or - if it sends its mails>")
     parser.add_argument("--go", help="likewise")
     args = parser.parse_args()
     state = args.state
@@ -1437,47 +1607,62 @@ def main():
         make_photos(state / "photos")
         return 0
     if args.mode == "fakes":
-        fakes(state, args.proxy)
+        fakes(state, args.tls, args.planner, args.proxy)
         return 0
 
     def side(text):
-        port, data, outbox = text.split(":")
-        return Session(int(port), Path(data), state, Path(outbox))
+        host, port, data, outbox = text.split(":")
+        return Session(host, int(port), Path(data), state, Path(outbox) if outbox != "-" else None)
 
-    python, go = side(args.python), side(args.go)
     covered, found = Covered(state), 0
+    python, go = side(args.python), None
     kept, secrets = state / "left.json", state / "secrets.json"
+
+    def both(work):
+        """Python's whole run, then Go's: what each asks other servers for is told apart by that."""
+        nonlocal go
+        work(python)
+        python_asked = python.asked()
+        python.asked = lambda: python_asked
+        go = side(args.go)
+        work(go)
+
     if args.mode == "session":
-        asked = []
-        for s in (python, go):
-            before = len(asked_outside(state))
+        def work(s):
             run(s, Cloudflare(state))
             s.before = read_all(s)
-            asked.append([{k: v for k, v in a.items() if k != "agent"} for a in asked_outside(state)[before:]])
+
+        both(work)
         found += compare(python.records, go.records, "the session", covered.met)
         found += compare_mails(python, go)
-        if differences(*asked):
-            print(f"DIFFERENCE in what was asked outside: {asked[0]} != {asked[1]}")
-            found += 1
-        print(f"asked outside, by each: {asked[0]}")
+        found += compare_asked(python, go, "the session")
         found += compare_stored(python.data, go.data, "after the session")
         kept.write_text(json.dumps({name: {"left": s.left, "before": s.before} for name, s in (("python", python), ("go", go))}))
     elif args.mode == "swapped":
         left = json.loads(kept.read_text())
-        for name, s, author in (("Python on Go's data", python, "go"), ("Go on Python's data", go, "python")):
-            print(f"  {name}")
-            found += len(crossed(s, **left[author]))
+
+        def work(s):
+            nonlocal found
+            print("  Python on Go's data" if s is python else "  Go on Python's data")
+            found += len(crossed(s, **left["go" if s is python else "python"]))
+
+        both(work)
         found += compare(python.records, go.records, "after the swap", covered.met, earlier=3600)
+        found += compare_asked(python, go, "after the swap")
         found += compare_stored(python.data, go.data, "after the swap", swapped=True)
+    elif args.mode == "mails":
+        both(mails_sent)
+        found += compare(python.records, go.records, "mails sent", covered.met)
+        found += compare_asked(python, go, "mails sent")
     else:
-        for s in (python, go):
-            bare(s)
+        both(bare)
         found += compare(python.records, go.records, "the bare hub", covered.met)
-    covered.note(python.records + go.records, python)
+        found += compare_asked(python, go, "the bare hub")
+    covered.note(python, go)
     if args.mode == "bare":
         found += covered.missing()
     known = set(json.loads(secrets.read_text())) if secrets.exists() else set()
-    secrets.write_text(json.dumps(sorted(known | python.secrets | go.secrets)))
+    secrets.write_text(json.dumps(sorted(known | python.secrets | go.secrets | {RESEND_KEY})))
     return DIFFERENT if found else 0
 
 
