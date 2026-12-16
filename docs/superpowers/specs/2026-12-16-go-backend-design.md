@@ -1,6 +1,6 @@
 # Hub backend in Go — design
 
-Date: 2026-12-16. Status: draft for review.
+Date: 2026-12-16. Status: approved (2026-12-16).
 
 Follows the moves of the survey and the inventory (family-inventory `docs/superpowers/specs/2026-12-15-go-backend-design.md`,
 "the inventory design"). What those settled and this one doesn't mention applies here too.
