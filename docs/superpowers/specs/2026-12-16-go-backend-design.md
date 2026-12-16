@@ -109,32 +109,113 @@ All routes, with methods, status codes, error codes, JSON fields, missing-or-`nu
 
 ### Deliberate differences
 
-All are my calls:
+The first five were planned, the others were found while building and accepted. The contract check names each one it can see
+(`ALLOWED`, `STORED` and `ASKED` in `scripts/contract_session.py`) and fails on any other. "Python" is the old backend.
 
-1. **A PIN changed while the old one is being checked** makes that check fail. In Python the old PIN could still get a login
-   in that moment.
-2. **PINs are the digits 0 to 9.** Python also takes other scripts' digits.
-3. **Transparent parts of a wall photo are white,** not black.
-4. **Wall photos aren't byte-identical** to Pillow's. Tests compare format, size (± 1 px), orientation, profile and missing
-   metadata.
-5. **Stop:** requests still running get up to 8 seconds.
+**Logins and PINs**
 
-Further ones found while building are added here with their reason, or fixed.
+- **A PIN changed while the old one is being checked** makes that check fail. In Python the old PIN could still get a login in
+  that moment.
+- **Other changes during a PIN check** count too: a person made inactive meanwhile gets a 401, and changing one's own PIN is
+  refused if someone else set a new one meanwhile. Python would overwrite that new PIN.
+- **A known browser forgotten during the check:** a wrong PIN then counts against the person. Python fails with a 500.
+- **PINs are the digits 0 to 9.** Python also takes other scripts' digits, which no keypad here has.
+- **The hash of a new PIN begins with `$2a$`,** Python's with `$2b$`. It is the same algorithm, and each backend reads the
+  other's hashes, so the way back stays open.
+- **A login that was ended stays on the list of ended ones for 30 days and an hour from the logout,** and a second logout makes it
+  longer. In Python a renewed copy of the login could outlive the entry and count again.
+- **Changes of people, tiles and the wall's settings look at the asking parent again** when they are stored: who was made a child,
+  made inactive or logged out everywhere a moment before is refused (401 or 403). Python goes by the start of the request. A
+  plain "Log out" in that moment isn't noticed by either.
+- **A login token must have all its claims, in their right kinds.** Python also takes a version written as text, for example.
+  Only the hub's own key could sign such a token, and the hub never does.
+- **A browser's `hub_device` cookie that can't be sent back unchanged** is replaced by a new one. The hub never made such a
+  value, and Go can't write it.
+- **An empty `hub_renew_tried` cookie** counts as none. The hub always writes "1".
+- **A cleared cookie** expires in 1970 instead of now. Both are over.
+- **Odd white space around a cookie's value** (other than space and tab) isn't cut off. None of the hub's cookies has any.
+
+**Requests**
+
+- **A path with a slash at its end is a 404.** Python sends the browser on to the path without it; no page or app uses one.
+- **`/openapi.json`, `/docs` and `/redoc` don't exist.** Nothing uses them, and nginx never let them through.
+- **Numbers and true or false must be written as JSON's own.** Python also takes `"5"`, `"true"`, or 1 for true. The pages send
+  the right kind.
+- **A whole number must be written without `.0`,** in a body (`5.0`) and in a path (`1.0`, or with a space before it): otherwise
+  a 422.
+- **Whole degrees of the wall's place are answered as `47`,** not `47.0`. To JavaScript it is the same number.
+- **A number far too large in a path** is a 422. Python fails with a 500.
+- **Half a character (`\ud800`) in a text** becomes the replacement character U+FFFD. Python fails with a 500.
+- **A body that isn't UTF-8 is a 422:** Python says 400, and it takes UTF-16, a byte order mark and a type that names two
+  charsets. Browsers send plain UTF-8.
+- **A body above 1 MB is a 413.** Python has no limit; nothing the hub takes is near it.
+- **Every 500 is JSON,** also the gate's. Python sends the text `Internal Server Error`. Apps look only at the status.
+- **The `Allow` header of a 405** names all methods of the path. Python names one of them.
+- **`%2F` in a path** doesn't split it. Both backends answer 404, but Go with the code of the missing app or photo.
+- **The log has no line for each request,** only starts, faults and warnings.
+
+**Photos and wall**
+
+- **Transparent parts of a photo are white,** not black.
+- **Photos aren't byte-identical** to Pillow's. Tests compare format, size (± 1 px), orientation, profile and missing metadata.
+- **Photos in print colours (CMYK) without a colour profile look less glaring,** because libvips converts them in another way.
+- **A picture of another format that is only named `.jpg`** (a GIF) isn't shown: a 404. Only the formats the wall lists are read.
+- **A photo has no `ETag` and no `Last-Modified`.** Python's change each time it is served, so no browser could use them.
+  `Cache-Control` is the same.
+- **A part of a photo (`Range`) can't be asked for;** the whole one comes. The wall never asks for parts.
+- **A full or read-only disk** makes a photo that isn't in the cache a 404. It is logged once and tried again at the next request.
+  Python answers 500, or takes the photo for broken until the next start.
+- **File names that aren't UTF-8 are shown.** In Python one such name makes the whole list a 500. **Pipes and the like** named as
+  photos are a 404; Python would wait for them for ever.
+- **The calendar takes the planner's way of writing times,** not every form Python reads. A title must be text and `all_day` true or
+  false; anything else counts as a failed answer, so the last good one stays.
+- **Weather and calendar have 5 seconds for the whole answer and 4 MiB at most.** Python's 5 seconds are for each step.
+
+**Mails, commands and other servers**
+
+- **An apostrophe in a mail's HTML is written `&#39;`,** Python's is `&#x27;`. Quotes differ alike. Readers see the same.
+- **Sending a mail may take 20 seconds in all.** In Python each step may.
+- **The commands for a lost PIN or address** are `hub reset-pin` and `hub confirm-email`. They say the same as Python's, but put a name
+  with special characters between quotes as it is.
+- **`hub restore` refuses a backup that isn't a hub's.** Before it replaces a database too damaged to be read, it keeps a copy of
+  it, with its journal and log.
+- **The planner is asked with the User-Agent `family-hub`,** as Open-Meteo and Resend are. Python told it its library's name.
+- **Cloudflare's keys are asked for with Go's own User-Agent** (`Go-http-client/1.1`). If Cloudflare refused it, logins from outside
+  would fail, so the checklist for the NAS has a login from outside.
+- **Requests to other servers take compressed answers and keep the connection open.** That is how Go's library works.
+
+**Start and stop**
+
+- **Stop:** requests still running, and mails not yet sent, get up to 8 seconds. Docker ends the backend after 10.
+- **A `COOKIE_DOMAIN` that no cookie can carry stops the start,** and the message names it. Python starts, but browsers then refuse
+  the cookie and the apps see no login. The cost: a typo in `.env` keeps the hub down until it is fixed.
+- **The signing key is read before the database is set up,** so a start with a broken key leaves the database alone.
 
 ## The switch on the NAS
 
-Today's update script can't undo this switch. Its rollback puts an older image back under the *same* name; a new name in
+The update script from before can't undo this switch. Its rollback puts an older image back under the *same* name; a new name in
 `compose.yaml` counts as "nothing changed", and it ends with "no previous version to go back to". So, in this order:
 
 1. **The script learns both backends.** Backup and restore look which backend the container has. It compares the running
    image with the one named in compose, so a changed name is an update, and it keeps the running image as the version to go
-   back to. If the new backend doesn't get healthy, the old image and the database from just before come back by themselves.
+   back to. It stops the old backend and only then makes the backup that counts, so nothing is lost up to there. If the hub
+   doesn't get healthy (the backend, and the frontend that leads to it), the old images and the database from just before come
+   back by themselves. What the new version left is kept for a week as `db-backups/undone-….gz`.
    This is tested with real containers in both directions, including a Go image that never gets healthy.
+   - **An update that was cut off** (a power cut) is finished or undone by the next run. A file in `db-backups`, named after the
+     step, says how far it had come. A new version that turns out healthy stays, with everything entered since. If it isn't,
+     or if the undoing itself was cut off, the update is undone, after the database was copied. So after a cut the script comes
+     first: starting the hub or changing an image name by hand before it can lead it astray.
+   - **If undoing fails,** the backend stays stopped and later runs refuse until someone has put the backup back by hand
+     (`UNDO-FAILED.txt`). A hub that is down is better than one on a database that may be wrong. This is the one case in which the
+     family is locked out until someone acts.
+   - **A night without news** also starts a hub that is stopped. Who stops it on purpose switches the nightly task off.
 2. **The healthcheck in compose works with both:** `hub healthcheck`, else the Python line. So the rolled-back Python backend
-   is seen as healthy.
+   is seen as healthy. With an older compose file the script asks the backend itself and says that the line doesn't fit.
 3. **The switch is one line,** the image name. Going back by hand is the same line.
 
-Andreas copies the script first, then changes compose. `README_DOCKER.md` describes the steps, going back, and the new
+Andreas copies the script first, then takes over the healthcheck and `GOMEMLIMIT=64MiB` while still on Python, and changes the name
+last. `README_DOCKER.md` describes the steps, going back, and the new
 commands for a lost PIN.
 
 ## Tests
@@ -171,4 +252,5 @@ Merging, the NAS and package visibility are Andreas's.
 ## Left to the builder
 
 - Package layout in `internal/`, test helpers, how the work is split into commits.
-- How the script finds the image named in compose on the NAS's older `docker-compose`.
+- How the script finds the image named in compose on the NAS's older `docker-compose`: it reads it from `compose config`, which
+  both versions print alike.
