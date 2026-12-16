@@ -15,13 +15,19 @@ import (
 	"github.com/danielgtaylor/huma/v2/adapters/humago"
 
 	"github.com/frankandreas/family-hub/backend/internal/apierr"
+	"github.com/frankandreas/family-hub/backend/internal/auth"
 	"github.com/frankandreas/family-hub/backend/internal/config"
+	"github.com/frankandreas/family-hub/backend/internal/keys"
 )
 
 // Deps is what the handlers need. Its fields come with the parts that use them.
 type Deps struct {
 	DB       *sql.DB
 	Settings config.Settings
+	// Key signs the logins.
+	Key *keys.Key
+	// Auth says who is asking (nil: a new one of the fields above).
+	Auth *auth.Auth
 	// Now is the clock of the hub's rules (nil: the real one); tests fix it.
 	Now func() time.Time
 }
@@ -31,15 +37,27 @@ type server struct {
 	api huma.API
 }
 
+// handler is what New returns; the tests read the routes from its server.
+type handler struct {
+	http.Handler
+	*server
+}
+
 // New returns the API handler.
 func New(deps Deps) http.Handler {
 	if deps.Now == nil {
 		deps.Now = time.Now
 	}
+	if deps.Auth == nil {
+		deps.Auth = auth.New(deps.DB, deps.Key, deps.Settings, deps.Now)
+	}
 	mux := http.NewServeMux()
 	s := &server{Deps: deps, api: humago.New(mux, newConfig())}
+	s.api.UseMiddleware(s.Auth.Guards(s.api).RequireAppHeader, keepRequest)
 	s.registerHealth()
-	return unrouted(mux)
+	s.registerLogin()
+	s.registerKeys()
+	return &handler{unrouted(mux), s}
 }
 
 func newConfig() huma.Config {
@@ -59,7 +77,7 @@ type healthOutput struct {
 // registerHealth adds /health, for Docker's health check and the update script: the backend answers and can read its
 // database.
 func (s *server) registerHealth() {
-	huma.Register(s.api, huma.Operation{
+	register(s, open, huma.Operation{
 		OperationID: "health",
 		Method:      http.MethodGet,
 		Path:        "/health",

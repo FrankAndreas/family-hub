@@ -21,6 +21,7 @@ import (
 	"github.com/frankandreas/family-hub/backend/internal/api"
 	"github.com/frankandreas/family-hub/backend/internal/config"
 	"github.com/frankandreas/family-hub/backend/internal/db"
+	"github.com/frankandreas/family-hub/backend/internal/family"
 	"github.com/frankandreas/family-hub/backend/internal/keys"
 )
 
@@ -72,16 +73,29 @@ func serve(ctx context.Context, args []string) error {
 		return err
 	}
 	defer listener.Close() // for a start that fails, as above
-	// The signing key, made now if new (not by two first requests at once); the routes that need it come later
-	if _, err := keys.Load(settings.DataDir); err != nil {
+	// The signing key, made now if new (not by two first requests at once)
+	key, err := keys.Load(settings.DataDir)
+	if err != nil {
 		return err
 	}
 	if err := db.Setup(conn); err != nil {
 		return err
 	}
-	a := &app{conn: conn, handler: api.New(api.Deps{DB: conn, Settings: settings})}
+	pin, created, err := family.SeedAdmin(ctx, conn, settings.InitialAdminPIN, pinCost)
+	if err != nil {
+		return err
+	}
+	if created {
+		// The only PIN that is ever logged: README_DOCKER.md says to look for INITIAL PIN
+		slog.Warn(fmt.Sprintf(
+			"Created parent 'Admin' with INITIAL PIN %s. Log in and change it in the settings.", pin))
+	}
+	a := &app{conn: conn, handler: api.New(api.Deps{DB: conn, Settings: settings, Key: key})}
 	return a.serve(ctx, listener, stopWithin)
 }
+
+// pinCost is bcrypt's cost for the PINs, as in the Python backend.
+const pinCost = 12
 
 // stopWithin is how long stopping may take in all: Docker kills the app 10 seconds after the stop signal.
 const stopWithin = 8 * time.Second

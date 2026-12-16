@@ -39,3 +39,6 @@ func Casefold(s string) string {
 
 // Len is Python's len() of a str: code points, as the limits count them.
 func Len(s string) int { return utf8.RuneCountInString(s) }
+
+// NameKey is what makes two names the same person's: case and surrounding spaces don't count.
+func NameKey(name string) string { return Casefold(Strip(name)) }

@@ -11,12 +11,17 @@ import (
 	"encoding/pem"
 	"errors"
 	"fmt"
+	"log/slog"
 	"os"
 	"path/filepath"
+	"strings"
 )
 
 // File is the key's name in the data folder.
 const File = "signing-key.pem"
+
+// unfinished is how the names of the files begin in which create writes a new key.
+const unfinished = "." + File + "-"
 
 // Key is the signing key.
 type Key struct {
@@ -44,6 +49,7 @@ func Load(dir string) (*Key, error) {
 	if err != nil {
 		return nil, fmt.Errorf("the signing key %s can't be used: %w", path, err)
 	}
+	removeLeftovers(dir)
 	id := sha256.Sum256(public(private))
 	return &Key{Private: private, ID: b64(id[:])[:16]}, nil
 }
@@ -106,7 +112,7 @@ func create(path string) error {
 		return err
 	}
 	// CreateTemp's files are 0600: only the backend's user may read the key
-	tmp, err := os.CreateTemp(dir, "."+File+"-")
+	tmp, err := os.CreateTemp(dir, unfinished)
 	if err != nil {
 		return err
 	}
@@ -117,11 +123,30 @@ func create(path string) error {
 	if err := errors.Join(err, tmp.Close()); err != nil {
 		return err
 	}
-	// Unlike a rename, a link never replaces a file
-	if err := os.Link(tmp.Name(), path); err != nil && !errors.Is(err, os.ErrExist) {
-		return err
+	// Unlike a rename, a link never replaces a file. Whatever kept it from being made, a key that is there by now is
+	// another start's, which may also have removed the file written here (removeLeftovers)
+	if err := os.Link(tmp.Name(), path); err != nil {
+		if _, there := os.Lstat(path); there != nil {
+			return err
+		}
 	}
 	return syncDir(dir)
+}
+
+// removeLeftovers removes what starts left that were killed while they made the key: files with a private key nobody
+// uses. It is for when the key is there, so another start that is still making one doesn't need its file either.
+func removeLeftovers(dir string) {
+	files, err := os.ReadDir(dir)
+	for _, file := range files {
+		if strings.HasPrefix(file.Name(), unfinished) {
+			if failed := os.Remove(filepath.Join(dir, file.Name())); !errors.Is(failed, os.ErrNotExist) {
+				err = errors.Join(err, failed)
+			}
+		}
+	}
+	if err != nil {
+		slog.Warn("What a killed start left of a signing key can't be removed", "error", err)
+	}
 }
 
 // syncDir makes the names in the folder last through a power cut.

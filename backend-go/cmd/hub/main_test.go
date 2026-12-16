@@ -49,7 +49,7 @@ func TestServeListensOn8000OrTheGivenPort(t *testing.T) {
 func environment(t *testing.T) (url string) {
 	t.Helper()
 	for _, name := range []string{"HUB_PUBLIC_URL", "CF_TEAM_DOMAIN", "CF_AUDIENCE", "RESEND_API_KEY", "MAIL_FROM",
-		"PLANNER_URL", "PHOTO_DIR", "WALL_HOSTS"} {
+		"PLANNER_URL", "PHOTO_DIR", "WALL_HOSTS", "COOKIE_DOMAIN", "INITIAL_ADMIN_PIN"} {
 		t.Setenv(name, "")
 	}
 	dir := t.TempDir()
@@ -182,19 +182,22 @@ func freePort(t *testing.T) string {
 	return strconv.Itoa(free.Addr().(*net.TCPAddr).Port)
 }
 
-// The first parent of a fresh database comes with the people.
 func TestStartSetsUpAFreshDatabase(t *testing.T) {
 	url := environment(t)
+	t.Setenv("INITIAL_ADMIN_PIN", "4711")
 	logged := captureLog(t)
 	port := freePort(t)
 	ctx, stop := context.WithCancel(t.Context())
 	defer stop()
 	ended := make(chan error, 1)
 	go func() { ended <- serve(ctx, []string{"--port", port}) }()
+	// Each request on a connection of its own: one opened ahead and never used would hold the stop for 5 seconds
+	client := &http.Client{Transport: &http.Transport{DisableKeepAlives: true}}
 	var answer *http.Response
 	var err error
-	for deadline := time.Now().Add(5 * time.Second); ; time.Sleep(5 * time.Millisecond) {
-		if answer, err = http.Get("http://127.0.0.1:" + port + "/health"); err == nil {
+	// The first parent's PIN is hashed at the real cost, which takes seconds under the race detector
+	for deadline := time.Now().Add(30 * time.Second); ; time.Sleep(5 * time.Millisecond) {
+		if answer, err = client.Get("http://127.0.0.1:" + port + "/health"); err == nil {
 			break
 		}
 		if time.Now().After(deadline) {
@@ -209,6 +212,19 @@ func TestStartSetsUpAFreshDatabase(t *testing.T) {
 	if answer.StatusCode != http.StatusOK {
 		t.Errorf("health: %s", answer.Status)
 	}
+	// The logins are checked with that key
+	answer, err = client.Get("http://127.0.0.1:" + port + "/api/keys")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer answer.Body.Close()
+	published, err := io.ReadAll(answer.Body)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if key, err := keys.Load(os.Getenv("DATA_DIR")); err != nil || !strings.Contains(string(published), key.ID) {
+		t.Errorf("%v; published %s", err, published)
+	}
 	stop()
 	if err := within(t, "the end", ended); err != nil {
 		t.Error(err)
@@ -216,6 +232,14 @@ func TestStartSetsUpAFreshDatabase(t *testing.T) {
 	var version string
 	if err := opened(t, url).QueryRow("SELECT version_num FROM alembic_version").Scan(&version); err != nil || version != db.Head {
 		t.Errorf("version %q, %v; want %s", version, err, db.Head)
+	}
+	var name, role string
+	if err := opened(t, url).QueryRow("SELECT name, role FROM people").Scan(&name, &role); err != nil || name != "Admin" || role != "PARENT" {
+		t.Errorf("the first parent: %q, %q, %v", name, role, err)
+	}
+	// How the PIN is found after the installation (README_DOCKER.md)
+	if !strings.Contains(logged.String(), "Created parent 'Admin' with INITIAL PIN 4711.") {
+		t.Errorf("logged %q, want the first parent's PIN", logged)
 	}
 	if !strings.Contains(logged.String(), "Login from outside: off. Mails: off.") {
 		t.Errorf("logged %q, want the summary of the settings", logged)
