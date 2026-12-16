@@ -113,6 +113,11 @@ write_marker() {
 # All that were made since the update began: a rollback that was cut off leaves one, and the next run makes another
 # shellcheck disable=SC2005,SC2046  # on one line
 find_copies() { copies=$(echo $(find "$BACKUP_DIR" -name 'undone-*.gz' -newer "$marker" | sort)); }
+# The same for a message
+about_copies() {
+    [ -z "$copies" ] || echo "The database as it was before the rollback, with everything entered since the update began: $copies$(
+        [ "${copies% *}" = "$copies" ] || echo " (the newest is ${copies##* }; the others are from earlier tries)")"
+}
 read_marker() {
     marker=$1
     backup=$(sed -n 's/^backup=//p' "$marker")
@@ -130,7 +135,7 @@ update_is_over() {
 }
 next_step() { mv -f "$marker" "$1" && sync && marker=$1; }
 by_hand() {
-    echo "The backup from just before the update: $backup. ${copies:+The database as the new version left it: $copies. }The images from before:${old_backend:+ backend $old_backend}${old_frontend:+ frontend $old_frontend}. Put them back by hand, then delete $UNDO_FAILED (README_DOCKER.md, \"Rolling back an update by hand\")"
+    echo "The backup from just before the update: $backup. ${copies:+$(about_copies). }The images from before:${old_backend:+ backend $old_backend}${old_frontend:+ frontend $old_frontend}. Put them back by hand, then delete $UNDO_FAILED (README_DOCKER.md, \"Rolling back an update by hand\")"
 }
 if [ -e "$UNDO_FAILED" ]; then
     read_marker "$UNDO_FAILED"
@@ -418,26 +423,30 @@ give_up() {
 
 # Keeps the database as the new version left it, before the backup replaces it: the family may have used it. A
 # database no backup can be made of (damaged, or a transaction was cut off) is copied as it is, with the files that belong
-# to it; the sizes tell whether the copies are whole
+# to it; the sizes tell whether the copies are whole. The copy is on the disk when this returns: what comes next overwrites
+# the database
 keep_database() {
     local base suffix size file
     base="$BACKUP_DIR/undone-$(date '+%Y%m%d-%H%M%S')"
     if make_backup "$base.sqlite.gz"; then
+        sync || return 1
         find_copies
         return 0
     fi
-    for suffix in "" -wal -journal; do
+    # The database itself comes last: where its copy is, the files that belong to it are there, too
+    for suffix in -wal -journal ""; do
         file="$base.raw$suffix.gz"
         # shellcheck disable=SC2016  # expanded by the container's sh
         size=$(backend_sh 'f="${DATABASE_URL#sqlite:///}$0"; if [ -e "$f" ]; then wc -c < "$f"; else echo none; fi' "$suffix" 2>>"$LOG_FILE")
         [ "$size" != none ] || [ -z "$suffix" ] || continue
         # shellcheck disable=SC2016
-        if ! backend_sh 'cat "${DATABASE_URL#sqlite:///}$0"' "$suffix" 2>>"$LOG_FILE" | gzip > "$file" \
-            || [ -z "$size" ] || [ "$(gzip -dc "$file" | wc -c)" -ne "$size" ]; then
+        if ! rm -f "$PARTIAL" || ! backend_sh 'cat "${DATABASE_URL#sqlite:///}$0"' "$suffix" 2>>"$LOG_FILE" | gzip > "$PARTIAL" \
+            || [ -z "$size" ] || [ "$(gzip -dc "$PARTIAL" | wc -c)" -ne "$size" ] || ! mv "$PARTIAL" "$file"; then
             rm -f "$base".raw*
             return 1
         fi
     done
+    sync || return 1
     find_copies
 }
 
@@ -446,10 +455,10 @@ start_old_version() {
     status="docker compose can't start it"
     if compose up -d $APP_SERVICES >>"$LOG_FILE" 2>&1 && compose restart frontend >>"$LOG_FILE" 2>&1 && wait_healthy; then
         update_is_over
-        fail "$1; rolled back to the previous version, which is healthy (see $LOG_FILE)${copies:+. The database as the new version left it is kept as $copies}"
+        fail "$1; rolled back to the previous version, which is healthy (see $LOG_FILE)${copies:+. $(about_copies)}"
     fi
     save_logs
-    fail "$1; rolled back to the previous version, but the hub isn't healthy with it either ($status); last logs in $LOG_FILE, database backup: $backup${copies:+, the database as the new version left it: $copies}"
+    fail "$1; rolled back to the previous version, but the hub isn't healthy with it either ($status); last logs in $LOG_FILE, database backup: $backup${copies:+. $(about_copies)}"
 }
 
 # A broken update is undone at once: the hub is the login of every family app, so the family would be locked out of

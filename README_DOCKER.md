@@ -310,9 +310,10 @@ again.
 nobody can log in, but nothing writes to a database that may be wrong. It doesn't update again until you have put the
 backup back: [Rolling back an update by hand](#rolling-back-an-update-by-hand).
 
-**After a power cut during an update** the hub may be down. Once the NAS is up again, run the script by hand (or wait for
-the next night): `sudo /volume1/docker/family-hub/nas-update.sh`. It finds out how far the update had come
-(`db-backups/UPDATE-….txt`):
+**After a power cut during an update** the hub may be down. Once the NAS is up again, **run the script first** (or wait for
+the next night): `sudo /volume1/docker/family-hub/nas-update.sh`. Before that, don't start the hub by hand and don't
+change an image name in `compose.yaml`: the script could then take the wrong version for the right one, or undo what was
+entered in the meantime. It finds out how far the update had come (`db-backups/UPDATE-….txt`):
 
 - The new version was being started: the script starts it and waits for it. If it is healthy, it stays, with everything
   written since, also if that was days ago. Only if it isn't, the update is undone.
@@ -322,9 +323,10 @@ the next night): `sudo /volume1/docker/family-hub/nas-update.sh`. It finds out h
 Before the old database comes back, the one that is there is copied to `db-backups/undone-….gz` (kept for a week); if
 that isn't possible, nothing is overwritten and the script stops with `THE ROLLBACK FAILED TOO`. After undoing, it ends
 with "FAILED: An update was cut off … rolled back to the previous version, which is healthy", and the name of the copy:
-the hub works then, and the next run tries the update again. A copy `undone-….sqlite.gz` is a backup like the others.
-`undone-….raw.gz` is the file of a damaged database as it was, with `….raw-wal.gz` and `….raw-journal.gz` if there
-were such files: that one needs repairing first.
+the hub works then, and the next run tries the update again. The copy also holds what was entered since the power cut. If
+there are several, the message says which is the newest; the others are from earlier tries. A copy `undone-….sqlite.gz`
+is a backup like the others. `undone-….raw.gz` is the file of a damaged database as it was, with `….raw-wal.gz` and
+`….raw-journal.gz` if there were such files: that one needs repairing first.
 
 1. Copy `scripts/nas-update.sh` into `/volume1/docker/family-hub` and make it executable (or let
    `scripts/deploy-nas.sh` upload it):
