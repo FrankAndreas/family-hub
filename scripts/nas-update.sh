@@ -7,9 +7,10 @@
 # another one, recreates the app containers and waits until the backend is
 # healthy. If it doesn't get healthy, the previous images and the database from
 # just before are put back (rollback). That also works between the Python and
-# the Go backend, in both directions. Without a new image it only checks that
-# the backend is healthy. The compose/.env configuration is never changed by
-# this script.
+# the Go backend, in both directions. An update that was cut off (a power cut) is
+# finished or undone by the next run. Without a new image it only checks that the
+# hub is healthy: the backend, and the frontend that leads to it. The compose/.env
+# configuration is never changed by this script.
 #
 # Usage:   nas-update.sh [--force] [APP_DIR]
 #   APP_DIR  folder containing the compose file (compose.yaml, docker-compose.yml, ...)
@@ -18,7 +19,7 @@
 #            (e.g. after editing the compose file)
 #
 # Exit codes: 0 = up to date or updated successfully, 1 = failure (including a
-#             backend that isn't healthy, and an update that was rolled back).
+#             hub that isn't healthy, and an update that was rolled back).
 # See README_DOCKER.md ("Automatic updates") for the Task Scheduler setup.
 
 set -uo pipefail
@@ -36,7 +37,7 @@ APP_DIR=""
 for arg in "$@"; do
     case "$arg" in
         --force) FORCE=1 ;;
-        -h|--help) sed -n '2,24p' "$0"; exit 0 ;;
+        -h|--help) sed -n '2,25p' "$0"; exit 0 ;;
         *) APP_DIR="$arg" ;;
     esac
 done
@@ -59,32 +60,58 @@ fail() { log "FAILED: $*"; exit 1; }
 # was cut off is never kept or restored as a backup
 PARTIAL="$BACKUP_DIR/.partial"
 
-# Only one run at a time (mkdir is atomic; flock isn't available everywhere).
-# A run that was killed (e.g. by a shutdown) leaves its lock: it counts only while
-# the process that made it is still this script (and not this very run, which may
-# have got the same process id after a restart)
-LOCK_DIR="$APP_DIR/.update.lock"
+# Only one run at a time. The lock is a link whose target is the process id: made in
+# one step, so it is never there without its content, not even after a power cut
+# (flock isn't available everywhere). It counts only while that process is still
+# this script (and not this very run, which may have got the same id after a restart)
+LOCK="$APP_DIR/.update.lock"
+[ -L "$LOCK" ] || rm -rf "$LOCK"    # a folder, left by an older version of this script
 lock_is_stale() {
     local pid
-    pid=$(cat "$LOCK_DIR/pid" 2>/dev/null)
-    [ -n "$pid" ] || return 1
+    pid=$(readlink "$LOCK")
     [ "$pid" = $$ ] || ! grep -qaF "$(basename "$0")" "/proc/$pid/cmdline" 2>/dev/null
 }
-if ! mkdir "$LOCK_DIR" 2>/dev/null; then
-    if lock_is_stale; then
+if ! ln -sn $$ "$LOCK" 2>/dev/null; then
+    [ -L "$LOCK" ] || fail "cannot make the lock $LOCK"
+    if lock_is_stale && rm -f "$LOCK" && ln -sn $$ "$LOCK" 2>/dev/null; then
         log "Taking over the lock of an update that was cut off"
     else
-        log "Another update is running (remove $LOCK_DIR if it is stale)"
+        log "Another update is running (remove $LOCK if it is stale)"
         exit 1
     fi
 fi
-echo $$ > "$LOCK_DIR/pid"
-trap 'rm -f "$PARTIAL" "$LOCK_DIR/pid"; rmdir "$LOCK_DIR"' EXIT
+trap 'rm -f "$PARTIAL" "$LOCK"' EXIT
 
-# Left by a run that couldn't put the database back (see give_up). Until someone
-# has done it by hand, no later run may start, replace or update anything
-UNDO_FAILED="$BACKUP_DIR/UNDO-FAILED.txt"
-[ ! -e "$UNDO_FAILED" ] || fail "an earlier update couldn't be undone, so nothing is updated. $(cat "$UNDO_FAILED")"
+# An update that has begun leaves a file with what is needed to undo it. How far it has come is the file's name: the next
+# step is a rename, which needs no space on a full disk and is never half done. Removed when the hub is healthy again.
+STOPPING="$BACKUP_DIR/UPDATE-STOPPING.txt"   # the old version is being stopped, nothing can have been changed
+STARTED="$BACKUP_DIR/UPDATE-STARTED.txt"     # the new version may have started and changed the database
+UNDONE="$BACKUP_DIR/UPDATE-UNDONE.txt"       # images and database are the old ones again, only the start is left
+UNDO_FAILED="$BACKUP_DIR/UNDO-FAILED.txt"    # someone has to undo it by hand; until then nothing is started or updated
+marker=""                    # the file of this update
+old_backend="" old_frontend=""    # the images to go back to (ids); empty: not changed by the update
+backup=""                    # the database backup of this update
+write_marker() {
+    printf '%s\n' "An update of the hub began on $(date '+%Y-%m-%d %H:%M:%S'). nas-update.sh reads this file and removes it at the end." \
+        "To undo the update by hand: README_DOCKER.md, \"Rolling back an update by hand\"." \
+        "backup=$backup" "backend=$old_backend" "frontend=$old_frontend" > "$BACKUP_DIR/.marker" \
+        && mv -f "$BACKUP_DIR/.marker" "$STOPPING" && sync && marker=$STOPPING
+}
+read_marker() {
+    marker=$1
+    backup=$(sed -n 's/^backup=//p' "$marker")
+    old_backend=$(sed -n 's/^backend=//p' "$marker")
+    old_frontend=$(sed -n 's/^frontend=//p' "$marker")
+}
+update_is_over() { [ -z "$marker" ] || { rm -f "$marker" && sync; }; }
+next_step() { mv -f "$marker" "$1" && sync && marker=$1; }
+by_hand() {
+    echo "The backup from just before the update: $backup. The images from before:${old_backend:+ backend $old_backend}${old_frontend:+ frontend $old_frontend}. Put them back by hand, then delete $UNDO_FAILED (README_DOCKER.md, \"Rolling back an update by hand\")"
+}
+if [ -e "$UNDO_FAILED" ]; then
+    read_marker "$UNDO_FAILED"
+    fail "an earlier update couldn't be undone, so nothing is updated. $(by_hand)"
+fi
 
 compose_file=""
 for f in compose.yaml compose.yml docker-compose.yaml docker-compose.yml; do
@@ -176,25 +203,35 @@ backend_answers() {
         'import urllib.request; urllib.request.urlopen("http://localhost:8000/health", timeout=5)' >/dev/null 2>&1
 }
 
-# Wait up to $HEALTH_TIMEOUT seconds for the backend's Docker healthcheck;
-# leaves the last status in $status
+# True if the hub's API answers through the frontend, its only way in: asked in the frontend's container, so it doesn't
+# matter where its port is published
+frontend_answers() {
+    docker exec "$(container_of frontend)" wget -q -T 5 -O /dev/null http://127.0.0.1:8080/api/people/public >/dev/null 2>&1
+}
+
+# Wait up to $HEALTH_TIMEOUT seconds until the backend is healthy (Docker's healthcheck) and the frontend leads to it;
+# leaves what is wrong in $status
 wait_healthy() {
-    local deadline=$(( $(date +%s) + HEALTH_TIMEOUT )) late
+    local deadline=$(( $(date +%s) + HEALTH_TIMEOUT )) late docker_says
     while true; do
         late=""
         [ "$(date +%s)" -lt "$deadline" ] || late=yes
-        status=$(docker inspect -f '{{if .State.Health}}{{.State.Health.Status}}{{else}}{{.State.Status}}{{end}}' "$(container_of backend)" 2>/dev/null)
-        [ "$status" = "healthy" ] && return 0
+        docker_says=$(docker inspect -f '{{if .State.Health}}{{.State.Health.Status}}{{else}}{{.State.Status}}{{end}}' "$(container_of backend)" 2>/dev/null)
+        status="backend: ${docker_says:-missing}"
         # An older compose file asks with Python, which the Go image doesn't have: Docker then calls a backend
         # unhealthy that isn't. So the backend is asked, too
-        if { [ "$status" != "starting" ] || [ -n "$late" ]; } && backend_answers; then
-            log "The backend answers that it is healthy, but Docker says \"$status\": the healthcheck in $compose_file doesn't fit it (take the one from docker-compose.yml)"
-            return 0
+        if [ "$docker_says" = healthy ] || { { [ "$docker_says" != starting ] || [ -n "$late" ]; } && backend_answers; }; then
+            if frontend_answers; then
+                [ "$docker_says" = healthy ] || log "The backend answers that it is healthy, but Docker says \"$docker_says\": the healthcheck in $compose_file doesn't fit it (take the one from docker-compose.yml)"
+                return 0
+            fi
+            status="backend: healthy, but the frontend doesn't lead to it"
         fi
         [ -z "$late" ] || return 1
         sleep 5
     done
 }
+save_logs() { compose logs --tail 50 $APP_SERVICES >>"$LOG_FILE" 2>&1; }
 
 # True if the service's container is missing or doesn't run the image that the
 # compose file names ($2), as it was pulled last
@@ -206,22 +243,6 @@ needs_update() {
     wanted=$(docker image inspect -f '{{.Id}}' "$2" 2>/dev/null) || return 0
     [ "$running" != "$wanted" ]
 }
-
-log "Checking for updates in $APP_DIR (project: ${COMPOSE_PROJECT_NAME:-default})"
-compose pull --quiet $APP_SERVICES >>"$LOG_FILE" 2>&1 || fail "docker pull failed (network or registry login?)"
-
-backend_image=$(wanted_image backend)
-frontend_image=$(wanted_image frontend)
-if [ -z "$backend_image" ] || [ -z "$frontend_image" ]; then
-    fail "cannot read the images from $compose_file, not updating (try: ${COMPOSE[*]} config)"
-fi
-
-backend_cid=$(container_of backend) && frontend_cid=$(container_of frontend) \
-    || fail "cannot look up the containers, not updating"
-changed=""
-needs_update backend "$backend_image" && changed="$changed backend"
-needs_update frontend "$frontend_image" && changed="$changed frontend"
-case "$changed" in *backend*) backend_changes=yes ;; *) backend_changes="" ;; esac
 
 # Writes a backup to stdout: a consistent copy, also while the backend is writing. The Go backend has a command for it
 # ("hub backup"), in the Python one its Python makes the copy. The container's sh looks which of the two it has.
@@ -314,10 +335,219 @@ os.unlink(tmp.name)
 '
 }
 
+# --- starting, undoing, finishing --------------------------------------------------------------------------------------
+
+is_running() { [ "$(docker inspect -f '{{.State.Running}}' "$1" 2>/dev/null)" = true ]; }
+
+find_containers() {
+    backend_cid=$(container_of backend) || fail "cannot look up the containers, not updating"
+    frontend_cid=$(container_of frontend) || fail "cannot look up the containers, not updating"
+    database_url=""
+    [ -z "$backend_cid" ] || database_url=$(docker inspect -f '{{range .Config.Env}}{{println .}}{{end}}' "$backend_cid" \
+        | sed -n 's/^DATABASE_URL=//p' | head -n1)
+}
+
+# Starts the containers as they are, without the compose file, which may name other images by now. The frontend's nginx
+# looks up the backend's address only when it starts
+start_hub() {
+    docker start "$backend_cid" >>"$LOG_FILE" 2>&1
+    docker restart "$frontend_cid" >>"$LOG_FILE" 2>&1
+    return 0    # whether it helped is for wait_healthy to say
+}
+
+# True if it was stopped, e.g. by a power cut while its containers were being replaced
+start_if_stopped() {
+    is_running "$backend_cid" && is_running "$frontend_cid" && return 1
+    start_hub
+}
+
+# Ends a run that has changed nothing. The hub must be there all the same, also if it was down before (a power cut)
+not_updating() {
+    local note="the hub runs as before"
+    if [ -n "$backend_cid" ] && [ -n "$frontend_cid" ]; then
+        if start_if_stopped; then
+            note="the hub was stopped and is started again"
+        fi
+        wait_healthy || note="THE HUB ISN'T HEALTHY ($status)"
+    else
+        note="the hub isn't installed completely"
+    fi
+    rm -f "$STOPPING"
+    fail "$1, not updating; $note (reasons in $LOG_FILE)"
+}
+
+# The update can't be undone. The backend stays stopped: an older version on a database that a newer one may have
+# changed could do more harm, and what is in it now may still be needed
+give_up() {
+    local state="The database may not be as it was before the update, and the backend is stopped"
+    if [ -z "$old_backend" ]; then
+        state="The frontend is not the one from before"
+    else
+        compose stop backend >>"$LOG_FILE" 2>&1
+        ! is_running "$(container_of backend)" || state="THE NEW BACKEND STILL RUNS and may change the database: stop it"
+    fi
+    next_step "$UNDO_FAILED"
+    fail "$1. THE ROLLBACK FAILED TOO. $state. $(by_hand). Reasons in $LOG_FILE"
+}
+
+# The last step of a rollback: the old version starts. It fails in any case, so that the Task Scheduler's mail tells
+start_old_version() {
+    status="docker compose can't start it"
+    if compose up -d $APP_SERVICES >>"$LOG_FILE" 2>&1 && compose restart frontend >>"$LOG_FILE" 2>&1 && wait_healthy; then
+        update_is_over
+        fail "$1; rolled back to the previous version, which is healthy (see $LOG_FILE)"
+    fi
+    save_logs
+    fail "$1; rolled back to the previous version, but the hub isn't healthy with it either ($status); last logs in $LOG_FILE, database backup: $backup"
+}
+
+# A broken update is undone at once: the hub is the login of every family app, so the family would be locked out of
+# all of them until someone rolls back by hand. The previous images come back, and the database from just before the
+# update (the new version may have changed it).
+roll_back() {
+    local cid
+    if [ -z "$marker" ]; then
+        [ -n "$changed" ] || fail "$1; the images are the same as before, so look at $compose_file and .env (last logs in $LOG_FILE)"
+        fail "$1; no previous version to go back to${backup:+ (database backup: $backup)}"
+    fi
+    log "$1: rolling back"
+    if [ -n "$old_backend" ]; then
+        # Nothing may write to the database while it is put back
+        compose stop backend >>"$LOG_FILE" 2>&1
+        cid=$(container_of backend) || give_up "$1; the new backend can't be looked up"
+        ! is_running "$cid" || give_up "$1; the new backend can't be stopped"
+        docker tag "$old_backend" "$backend_image" 2>>"$LOG_FILE" || give_up "$1; the old image can't be put back as $backend_image"
+        log "$backend_image is the previous image again"
+    fi
+    if [ -n "$old_frontend" ]; then
+        docker tag "$old_frontend" "$frontend_image" 2>>"$LOG_FILE" || give_up "$1; the old image can't be put back as $frontend_image"
+        log "$frontend_image is the previous image again"
+    fi
+    if [ -n "$old_backend" ]; then
+        restore_sqlite "$backup" >>"$LOG_FILE" 2>&1 || give_up "$1; the database can't be restored"
+        log "Database restored from $backup"
+    fi
+    # From here on the family may write to the old database again: it must not be restored a second time
+    next_step "$UNDONE" || give_up "$1; $marker can't be renamed"
+    start_old_version "$1"
+}
+
+# Finishes an update that was cut off (a power cut, a kill). Before any pull: the images' names must still be those of that
+# update, and a newer version must not take a database that a broken one may have changed
+finish_cut_off_update() {
+    local image copy
+    if [ -e "$STOPPING" ]; then
+        log "An update was cut off before the new version started, so nothing was changed: starting the hub again"
+        start_hub
+        rm -f "$STOPPING"
+        return
+    fi
+    if [ -e "$UNDONE" ]; then
+        read_marker "$UNDONE"
+        log "An update was undone, but the run was cut off or the hub not healthy: starting the previous version"
+        # If that doesn't help, only a newer version can, so the next run may install one: nothing is left to undo
+        (start_old_version "An update was cut off while it was being undone")
+        update_is_over
+        exit 1
+    fi
+    read_marker "$STARTED"
+    if is_running "$backend_cid"; then
+        compose restart frontend >>"$LOG_FILE" 2>&1
+        if wait_healthy; then
+            if [ "$(docker inspect -f '{{.Image}}' "$backend_cid")" = "$old_backend" ]; then
+                log "An update was cut off. The version from before runs and is healthy: nothing to undo"
+            else
+                log "An update was cut off while the script waited for the new version. It is healthy: the update had succeeded"
+            fi
+            update_is_over
+            return
+        fi
+        save_logs
+    fi
+    for image in $old_backend $old_frontend; do
+        docker image inspect "$image" >/dev/null 2>&1 || give_up "An update was cut off, and the image from before is gone"
+    done
+    if [ -n "$old_backend" ]; then
+        backup_is_good "$backup" 2>>"$LOG_FILE" || give_up "An update was cut off, and its backup is gone or damaged"
+        # It may have been healthy for some time and used by the family: what is thrown away now is kept beside the backups
+        copy="$BACKUP_DIR/undone-$(date '+%Y%m%d-%H%M%S').sqlite.gz"
+        compose stop backend >>"$LOG_FILE" 2>&1
+        make_backup "$copy" && log "The database as the new version left it is kept as $copy"
+    fi
+    roll_back "An update was cut off, and the new version isn't healthy"
+}
+
+# Installs what $changed names
+install_update() {
+    if [ -n "$old_backend$old_frontend" ] && { [ -z "$backend_changes" ] || [ -n "$old_backend" ]; }; then
+        write_marker || not_updating "cannot write to $BACKUP_DIR (disk full?)"
+    fi
+    if [ -n "$old_backend" ]; then
+        # The backup so far was made while the old backend ran. What was written since then would be lost by a rollback,
+        # so the backend is stopped first and the backup made once more, from the old image
+        log "Stopping the backend; don't switch anything off now (up to $(( HEALTH_TIMEOUT / 30 + 1 )) minutes)"
+        docker stop "$backend_cid" >>"$LOG_FILE" 2>&1 || not_updating "the backend can't be stopped"
+        make_backup "$backup" || not_updating "database backup failed"
+    fi
+    if [ -n "$marker" ]; then
+        next_step "$STARTED" || not_updating "$marker can't be renamed"
+    fi
+    compose up -d $APP_SERVICES >>"$LOG_FILE" 2>&1 || roll_back "docker compose up failed"
+    # nginx resolves the backend's address once at startup; a recreated backend may have a new one
+    # (also without a new image: after an edit of the compose file)
+    if [ "$(container_of backend)" != "$backend_cid" ]; then
+        compose restart frontend >>"$LOG_FILE" 2>&1 || roll_back "restarting frontend failed"
+    fi
+    if ! wait_healthy; then
+        save_logs
+        roll_back "hub not healthy after ${HEALTH_TIMEOUT}s ($status)"
+    fi
+    update_is_over
+}
+
+# Runs one of the two functions above so that Ctrl-C, a closed terminal or a "stop" can't end it half way, with the hub
+# down: in a process group of its own ("set -m"), as Ctrl-C goes to a terminal's whole group, with it to every docker
+# command, and those don't ignore it
+protected() {
+    trap '' HUP INT TERM
+    set -m
+    { ln -sfn "$BASHPID" "$LOCK"; "$@"; } </dev/null &
+    set +m
+    wait $! || exit 1
+    ln -sfn $$ "$LOCK"
+    trap - HUP INT TERM
+}
+
+# The end of a run in which all went well but perhaps the signing key's backup
+finished() {
+    [ -z "$key_problem" ] || fail "$1, but $key_problem"
+    log "$1"
+    exit 0
+}
+
+# --- the run -----------------------------------------------------------------------------------------------------------
+
+log "Checking for updates in $APP_DIR (project: ${COMPOSE_PROJECT_NAME:-default})"
+compose config >/dev/null 2>>"$LOG_FILE" || fail "there is a mistake in $APP_DIR/$compose_file or .env, not updating (reason in $LOG_FILE, or run: ${COMPOSE[*]} config)"
+backend_image=$(wanted_image backend)
+frontend_image=$(wanted_image frontend)
+if [ -z "$backend_image" ] || [ -z "$frontend_image" ]; then
+    fail "$APP_DIR/$compose_file names no image for the backend or the frontend, not updating"
+fi
+find_containers
+if [ -e "$STOPPING" ] || [ -e "$STARTED" ] || [ -e "$UNDONE" ]; then
+    protected finish_cut_off_update
+    find_containers
+fi
+
+compose pull --quiet $APP_SERVICES >>"$LOG_FILE" 2>&1 || not_updating "docker pull failed (network or registry login?)"
+changed=""
+needs_update backend "$backend_image" && changed="$changed backend"
+needs_update frontend "$frontend_image" && changed="$changed frontend"
+case "$changed" in *backend*) backend_changes=yes ;; *) backend_changes="" ;; esac
+
 # Back up the database: every night when it changed since the last backup, and always before an update
 if [ -n "$backend_cid" ]; then
-    database_url=$(docker inspect -f '{{range .Config.Env}}{{println .}}{{end}}' "$backend_cid" \
-        | sed -n 's/^DATABASE_URL=//p' | head -n1)
     has_database=yes
 else
     # A first installation, or a database whose container was removed ("docker-compose down")
@@ -338,7 +568,7 @@ if [ "$has_database" = no ]; then
     log "No database to back up yet (first installation)"
     backup=""
 elif ! make_backup "$backup"; then
-    fail "database backup failed, not updating (reason in $LOG_FILE)"
+    not_updating "database backup failed"
 elif [ -z "$changed" ] && [ "$FORCE" -eq 0 ] && [ -n "$previous_backup" ] \
     && cmp -s <(gzip -dc "$backup") <(gzip -dc "$previous_backup"); then
     # Nothing changed since the last backup, and no update follows
@@ -352,126 +582,64 @@ else
             rm -f "$old" && log "Removed old backup $(basename "$old")"
         fi
     done
+    # What a cut-off update left (finish_cut_off_update)
+    find "$BACKUP_DIR" -name 'undone-*.gz' -mmin +$((BACKUP_MIN_DAYS * 24 * 60)) -exec rm -f {} \;
 fi
 
-# The signing key never changes by itself; a copy next to the database backups, kept when it is new or different
+# The signing key never changes by itself; a copy next to the database backups. A damaged key never replaces the good copy,
+# and another key keeps the older copy under another name
 key="$APP_DIR/data/signing-key.pem"
-if [ -f "$key" ] && ! cmp -s "$key" "$BACKUP_DIR/signing-key.pem"; then
-    cp "$key" "$BACKUP_DIR/signing-key.pem" && log "Signing key backed up to $BACKUP_DIR/signing-key.pem"
+key_copy="$BACKUP_DIR/signing-key.pem"
+key_problem=""
+if [ -f "$key" ] && ! cmp -s "$key" "$key_copy"; then
+    if ! grep -q -- '-----BEGIN PRIVATE KEY-----' "$key" || ! grep -q -- '-----END PRIVATE KEY-----' "$key"; then
+        key_problem="the signing key $key is empty or damaged (the last good copy: $key_copy)"
+    elif { cp "$key" "$key_copy.new" && { [ ! -e "$key_copy" ] || mv "$key_copy" "$BACKUP_DIR/signing-key-$stamp.pem"; } \
+        && mv "$key_copy.new" "$key_copy"; } 2>>"$LOG_FILE"; then
+        log "Signing key backed up to $key_copy"
+    else
+        key_problem="the signing key couldn't be backed up to $key_copy (reason in $LOG_FILE)"
+    fi
+    [ -z "$key_problem" ] || log "WARNING: $key_problem"
 fi
 
 if [ -z "$changed" ] && [ "$FORCE" -eq 0 ]; then
     # Nothing to install, but report a broken app (e.g. a backend crash-looping
     # after a change to .env) instead of calling it up to date
+    ! start_if_stopped || log "The hub was stopped and is started again"
     if ! wait_healthy; then
-        compose logs --tail 50 backend >>"$LOG_FILE" 2>&1
-        fail "up to date, but the backend is not healthy (status: ${status:-unknown}); last logs in $LOG_FILE"
+        save_logs
+        fail "up to date, but the hub is not healthy ($status); last logs in $LOG_FILE"
     fi
-    log "Up to date"
-    exit 0
+    finished "Up to date"
 fi
 log "Updating:${changed:- (forced)}"
 
 # Keep the running images as :previous, so pruning can't remove them and a
 # rollback stays possible (see "Rolling back an update" in README_DOCKER.md).
 # Named after the image in the compose file: that name leads back to them
-rollback_images=""    # <image id>=<the name that stands for it again after a rollback>
-keep_image() {
-    local service=$1 wanted=$2 cid=$3 id previous
-    case "$changed" in *"$service"*) ;; *) return 0 ;; esac
-    [ -n "$cid" ] || return 0
-    # A name that can't lead back to the old image: nothing has been stopped yet
-    case "$wanted" in
-        *@*|*:previous) fail "$wanted ($service in $compose_file) can't be undone if it is broken, not updating; name the image with a tag like :latest" ;;
+keep_image() { # <service> <image in the compose file> <container>; leaves the id in $kept
+    local previous
+    kept=""
+    case "$changed" in *"$1"*) ;; *) return 0 ;; esac
+    [ -n "$3" ] || return 0
+    case "$2" in
+        *@*|*:previous) not_updating "$2 ($1 in $compose_file) couldn't be undone if it is broken (name the image with a tag like :latest)" ;;
     esac
-    id=$(docker inspect -f '{{.Image}}' "$cid") && previous=$(previous_name "$wanted") \
-        && docker tag "$id" "$previous" 2>>"$LOG_FILE" \
-        || fail "the current $service image can't be kept, not updating (reason in $LOG_FILE)"
-    log "Kept current $service image as $previous"
-    rollback_images="$rollback_images $id=$wanted"
+    previous=$(previous_name "$2")
+    if ! kept=$(docker inspect -f '{{.Image}}' "$3") || ! docker tag "$kept" "$previous" 2>>"$LOG_FILE"; then
+        not_updating "the current $1 image can't be kept"
+    fi
+    log "Kept current $1 image as $previous"
 }
 keep_image backend "$backend_image" "$backend_cid"
+old_backend=$kept
 keep_image frontend "$frontend_image" "$frontend_cid"
+old_frontend=$kept
 
-# The database couldn't be put back. The backend stays stopped: an older version on a database that a newer one may
-# have changed could do more harm, and what is in it now may still be needed
-give_up() {
-    local text="The database may not be as it was before the update, and the backend is stopped. The backup from just before the update: $backup"
-    compose stop backend >>"$LOG_FILE" 2>&1
-    echo "$text. Put it back by hand, then delete $UNDO_FAILED (README_DOCKER.md, \"Rolling back an update by hand\")." > "$UNDO_FAILED"
-    fail "$1. THE ROLLBACK FAILED TOO. $(cat "$UNDO_FAILED") Reasons in $LOG_FILE"
-}
-
-# A broken update is undone at once: the hub is the login of every family app, so the family would be locked out of
-# all of them until someone rolls back by hand. The previous images come back, and the database from just before the
-# update (the new version may have changed it). The run still fails, so the Task Scheduler's mail tells about it.
-roll_back() {
-    local pair cid
-    if [ -z "$changed" ]; then
-        fail "$1; the images are the same as before, so look at $compose_file and .env (last logs in $LOG_FILE)"
-    fi
-    if [ -z "$rollback_images" ] || { [ -n "$backend_changes" ] && [ -z "$backend_cid" ]; }; then
-        fail "$1; no previous version to go back to${backup:+ (database backup: $backup)}"
-    fi
-    log "$1: rolling back"
-    if [ -n "$backend_changes" ]; then
-        # Nothing may write to the database while it is put back
-        compose stop backend >>"$LOG_FILE" 2>&1
-        cid=$(container_of backend) || give_up "$1; the new backend can't be looked up"
-        if [ -n "$cid" ] && [ "$(docker inspect -f '{{.State.Running}}' "$cid")" != false ]; then
-            give_up "$1; the new backend can't be stopped"
-        fi
-    fi
-    for pair in $rollback_images; do
-        if docker tag "${pair%%=*}" "${pair#*=}" 2>>"$LOG_FILE"; then
-            log "${pair#*=} is the previous image again"
-        elif [ -n "$backend_changes" ]; then
-            give_up "$1; the previous image can't be put back as ${pair#*=}"
-        else
-            fail "$1; the previous image can't be put back as ${pair#*=} (reason in $LOG_FILE)"
-        fi
-    done
-    if [ -n "$backend_changes" ]; then
-        restore_sqlite "$backup" >>"$LOG_FILE" 2>&1 || give_up "$1; the database can't be restored"
-        log "Database restored from $backup"
-    fi
-    compose up -d $APP_SERVICES >>"$LOG_FILE" 2>&1
-    compose restart frontend >>"$LOG_FILE" 2>&1
-    if wait_healthy; then
-        fail "$1; rolled back to the previous version, which is healthy (see $LOG_FILE)"
-    fi
-    compose logs --tail 50 backend >>"$LOG_FILE" 2>&1
-    fail "$1; the rollback didn't help either (status: ${status:-unknown}); last logs in $LOG_FILE${backup:+, database backup: $backup}"
-}
-
-# From here on a closed terminal or Ctrl-C doesn't stop the script half way, with the hub down or an update nobody undoes
-trap '' HUP INT TERM
-
-# The backup above was made while the old backend ran. What was written since then would be lost by a rollback, so the
-# backend is stopped first and the backup made once more, from the old image
-if [ -n "$backend_changes" ] && [ -n "$backend_cid" ]; then
-    log "Stopping the backend; don't switch anything off now (up to $(( HEALTH_TIMEOUT / 30 + 1 )) minutes)"
-    if ! docker stop "$backend_cid" >>"$LOG_FILE" 2>&1 || ! make_backup "$backup"; then
-        docker start "$backend_cid" >>"$LOG_FILE" 2>&1
-        compose restart frontend >>"$LOG_FILE" 2>&1
-        wait_healthy || fail "database backup failed, not updating; the backend was started again, but isn't healthy (status: ${status:-unknown}, reason in $LOG_FILE)"
-        fail "database backup failed, not updating; the backend runs as before (reason in $LOG_FILE)"
-    fi
-fi
-
-compose up -d $APP_SERVICES >>"$LOG_FILE" 2>&1 || roll_back "docker compose up failed"
-# nginx resolves the backend's address once at startup; a recreated backend may have a new one
-# (also without a new image: after an edit of the compose file)
-if [ "$(container_of backend)" != "$backend_cid" ]; then
-    compose restart frontend >>"$LOG_FILE" 2>&1 || roll_back "restarting frontend failed"
-fi
-
-if ! wait_healthy; then
-    compose logs --tail 50 backend >>"$LOG_FILE" 2>&1
-    roll_back "backend not healthy after ${HEALTH_TIMEOUT}s (status: ${status:-unknown})"
-fi
+protected install_update
 
 # Remove superseded (dangling) images to save disk space
 docker image prune -f >/dev/null 2>&1
 
-log "Update complete, backend healthy"
+finished "Update complete, backend healthy"

@@ -2,6 +2,7 @@
 # Tests scripts/nas-update.sh with real containers: the switch between the Python and the Go backend, updates that go
 # wrong, and nights without news. Each case looks at the running image, the people in the database and the exit code.
 #   scripts/test-nas-update.sh [case...]      (default: all; the names are at the end of this file)
+# PART=2/3: only the second of three parts (they can run at once, each with a PORT of its own; all take about 20 minutes).
 # PYTHON_IMAGE, GO_IMAGE: backend images to use instead of building them; NAS_UPDATE: another script to test;
 # COMPOSE_V1=1: with docker-compose 1.29 (from its Docker image), as on an older DSM, instead of "docker compose". It can't
 # replace containers on Docker 25 or newer, so this needs an older one, such as the image docker:20.10-dind.
@@ -23,11 +24,16 @@ if (exec 3<>"/dev/tcp/127.0.0.1/$port") 2>/dev/null; then
     exit 1
 fi
 tmp=""
-cleanup() {
+remove_containers() { # not "compose down": a case may have left a compose file with a mistake
     local things
     things=$(docker ps -aq --filter "label=com.docker.compose.project=$run")
     # shellcheck disable=SC2086  # ids, split on purpose
     [ -z "$things" ] || docker rm -f $things >/dev/null 2>&1 || true
+}
+cleanup() {
+    local things
+    trap '' INT TERM    # a second one must not leave half of it
+    remove_containers
     docker network rm "${run}_default" >/dev/null 2>&1 || true
     things=$(docker images --format '{{.Repository}}:{{.Tag}}' --filter "reference=$run/*")
     # shellcheck disable=SC2086
@@ -62,6 +68,13 @@ COPY nginx.conf /etc/nginx/conf.d/default.conf
 COPY security-headers.conf /etc/nginx/security-headers.conf
 EOF
 done
+# A frontend whose nginx ends at once, again and again
+docker build -q -t "$run/frontend-broken" - >/dev/null <<EOF
+FROM $run/frontend-two
+USER root
+RUN echo "no nginx setting" > /etc/nginx/conf.d/default.conf
+USER nginx
+EOF
 # Go backends that never get healthy: "rename" changes a person and then answers on another port, "wreck" overwrites the
 # database, "crash" ends at once
 mkdir "$tmp/broken"
@@ -94,7 +107,14 @@ EOF
 cat >> "$bin/docker" <<'EOF'
 fault=$(cat "$tmp/fault" 2>/dev/null)
 called="$(basename "$0") $*"
-printf '%s\n' "${called%%$'\n'*}" >> "$tmp/calls"
+line="${called%%$'\n'*}"
+printf '%s\n' "$line" >> "$tmp/calls"
+# "cut <n> <pattern>": at the nth call like this one, everything of the script dies at once, as when the power fails
+read -r what count pattern <<<"$fault"
+if [ "$what" = cut ] && [[ "$line" =~ $pattern ]] && [ "$(grep -cE -- "$pattern" "$tmp/calls")" = "$count" ]; then
+    read -r _ _ _ _ group _ < "/proc/$$/stat"
+    kill -9 -- "-$(cat "$tmp/group")" "-$group"
+fi
 real() {
     if [ "$(basename "$0")" = docker-compose ]; then
         exec "$docker" run --rm -i -v /var/run/docker.sock:/var/run/docker.sock -v "$tmp:$tmp" -w "$PWD" \
@@ -104,6 +124,13 @@ real() {
 }
 if [ -n "$v1" ] && [ "$1" = compose ]; then echo "docker: 'compose' is not a docker command" >&2; exit 1; fi
 case "$fault:$called" in
+    pull-fails:*" pull --quiet "*) echo "made to fail" >&2; exit 1 ;;
+    stop-fails:*"compose stop backend") echo "made to fail" >&2; exit 1 ;;
+    # The disk is full from the moment the database should be put back
+    disk-fills:*"hub restore -"*)
+        cat >/dev/null
+        for folder in db-backups logs; do head -c 1000000 /dev/zero > "$PWD/$folder/filler"; done 2>/dev/null
+        exit 1 ;;
     # The images are only on this machine
     *" pull --quiet "*) exit 0 ;;
     # Would remove other projects' images as well
@@ -119,6 +146,9 @@ real "$@"
 EOF
 chmod +x "$bin/docker"
 [ -z "${COMPOSE_V1:-}" ] || ln -s docker "$bin/docker-compose"
+# The same for a script that runs in the container of the case full_disk, which has its docker elsewhere
+cp -a "$bin" "$bin-in-container"
+sed -i 's| docker="[^"]*"| docker=/usr/local/bin/docker|' "$bin-in-container/docker"
 
 # --- the hub ---------------------------------------------------------------------------------------------------------
 
@@ -142,9 +172,9 @@ compose() { # the same one as the script's: each would replace the other's conta
 }
 container() { docker inspect -f "$2" "$run-$1"; }
 people() { # the names on the login page, through nginx: its answer also proves that nginx found the new backend
-    local _ answer
-    for _ in $(seq 1 60); do
-        if answer=$(curl -fsS --noproxy '*' "$hub/api/people/public" 2>/dev/null); then
+    local answer until=$((SECONDS + 30))
+    while [ $SECONDS -lt $until ]; do
+        if answer=$(curl -fsS --max-time 5 --noproxy '*' "$hub/api/people/public" 2>/dev/null); then
             python3 -c 'import json, sys; print(*sorted(p["name"] for p in json.load(sys.stdin)))' <<<"$answer"
             return 0
         fi
@@ -163,7 +193,7 @@ publish() { docker tag "$run/$1" "$run/$2:latest"; } # <image> <name>: the name 
 
 start() { # <image> <name>: a hub with this backend image under this name, Annika in it, and nothing updated yet
     echo "   - starting with $1"
-    compose down --timeout 2 >/dev/null 2>&1 || true
+    remove_containers
     rm -rf "${app:?}"/* "$app/.env" "$tmp/fault" "$tmp/calls"
     cp "$script" "$app/nas-update.sh"
     # The repository's compose file, with names, ports and a faster healthcheck of this run
@@ -179,7 +209,7 @@ start() { # <image> <name>: a hub with this backend image under this name, Annik
     name_image "$2"
     compose up -d >/dev/null 2>&1
     people >/dev/null
-    "$tmp/add-person" Annika
+    "$tmp/add-person" Annika || { docker logs --tail 40 "$run-backend" >&2; exit 1; }
     others="$(owned)"
 }
 owned() { # everything in the data folder that no update may touch: content, owner and mode; of the database the latter two
@@ -190,7 +220,12 @@ update() { # [fault] [option]...: runs the script; its output in $tmp/output, it
     shift || true
     : > "$tmp/calls"
     code=0
-    (cd / && PATH="$bin:$PATH" HEALTH_TIMEOUT="${timeout:-20}" bash "$app/nas-update.sh" "$@" </dev/null >"$tmp/output" 2>&1) || code=$?
+    # In a process group of its own, as from a terminal
+    set -m
+    (cd / && PATH="$bin:$PATH" HEALTH_TIMEOUT="${timeout:-20}" exec bash "$app/nas-update.sh" "$@") </dev/null >"$tmp/output" 2>&1 &
+    set +m
+    echo $! > "$tmp/group"
+    { wait $! || code=$?; } 2>/dev/null
     : > "$tmp/fault"
 }
 
@@ -201,6 +236,8 @@ says() { if grep -qF -- "$1" "$tmp/output"; then echo "   ok: says \"$1\""; else
 backend_is() { same "the backend runs the image $1" "$(container backend '{{.Image}}')" "$(image_id "$run/$1")"; }
 untouched() { same "signing key, photo cache, owners and modes are as before" "$(owned)" "$others"; }
 restarts() { container backend '{{.Id}} {{.State.StartedAt}} {{.RestartCount}}'; }
+frontend_is() { same "the frontend runs the image $1" "$(container frontend '{{.Image}}')" "$(image_id "$run/$1")"; }
+nothing_left() { same "no update is still open" "$(find "$app/db-backups" -name '*.txt' | wc -l)" 0; }
 backups() { find "$app/db-backups" -name 'hub-*.gz' | wc -l; }
 
 # --- the cases -------------------------------------------------------------------------------------------------------
@@ -332,7 +369,7 @@ cut_off_second_backup() { # the one from the stopped backend
     name_image backend-go
     update cut-second-backup
     same "exit code" "$code" 1
-    says "the backend runs as before"
+    says "started again"
     backend_is python
     same "the first backup is kept" "$(backups)" 1
     same "people" "$(people)" "Admin Annika"
@@ -365,22 +402,274 @@ failed_restore() {
     untouched
 }
 
-closed_terminal() { # what a closed terminal and a "stop" send, while the script waits for the new backend
+closed_terminal() { # Ctrl-C, a closed terminal and a "stop", again and again, to all of the script's process group
     start go backend-go
     publish go-rename backend-go
     (
-        until grep -q "Stopping the backend" "$app/logs/update.log" 2>/dev/null; do sleep 0.2; done
-        sleep 3
-        kill -HUP "$(cat "$app/.update.lock/pid")"
-        kill -TERM "$(cat "$app/.update.lock/pid")"
-    ) &
+        until grep -q "Stopping the backend" "$app/logs/update.log" 2>/dev/null; do sleep 0.1; done
+        while kill -INT -- "-$(cat "$tmp/group")" && kill -HUP -- "-$(cat "$tmp/group")" && kill -TERM -- "-$(cat "$tmp/group")"; do
+            sleep 0.2
+        done
+    ) 2>/dev/null &
+    local killer=$!
     update
-    wait $!
+    wait $killer || true
     same "exit code" "$code" 1
     says "rolled back to the previous version, which is healthy"
     backend_is go
     same "people" "$(people)" "Admin Annika"
     untouched
+    nothing_left
+}
+
+cut_off_before_the_new_version() { # at the stop, and at the backup after it: nothing can have been changed
+    local at
+    for at in "docker stop" "docker run .*backup"; do
+        start python backend
+        name_image backend-go
+        update "cut 1 $at"
+        same "cut at \"$at\": exit code" "$code" 137
+        # The next night has no registry: at least the hub must be back
+        update pull-fails
+        same "without a registry: exit code" "$code" 1
+        backend_is python
+        same "people" "$(people)" "Admin Annika"
+        update
+        same "the next night: exit code" "$code" 0
+        backend_is go
+        same "people" "$(people)" "Admin Annika"
+        untouched
+        nothing_left
+    done
+}
+
+cut_off_update() { # later, and in each step of the rollback: the next run finishes it and fails, so that a mail is sent
+    local at
+    # Starting, waiting for the new version, stopping it, the old image's name, the database
+    for at in "1 compose up" "1 compose restart" "1 compose stop backend" "1 docker tag sha256.*latest" "1 hub restore"; do
+        start python backend
+        publish go-rename backend-go
+        name_image backend-go
+        update "cut $at"
+        same "cut at \"$at\": exit code" "$code" 137
+        # A fixed version is there by now: it must not take the changed database
+        publish go backend-go
+        update
+        same "the next night: exit code" "$code" 1
+        says "cut off"
+        backend_is python
+        same "people, with the old name" "$(people)" "Admin Annika"
+        untouched
+        nothing_left
+        publish go backend-go
+        update
+        same "the night after: exit code" "$code" 0
+        backend_is go
+    done
+}
+
+cut_off_after_the_restore() { # what the family writes after that must stay
+    local at
+    for at in "2 compose up" "2 compose restart"; do
+        start python backend
+        publish go-rename backend-go
+        name_image backend-go
+        update "cut $at"
+        same "cut at \"$at\": exit code" "$code" 137
+        compose up -d >/dev/null 2>&1
+        compose restart frontend >/dev/null 2>&1
+        people >/dev/null
+        "$tmp/add-person" Later
+        update
+        same "the next night: exit code" "$code" 1
+        says "cut off"
+        backend_is python
+        same "people" "$(people)" "Admin Annika Later"
+        untouched
+        nothing_left
+    done
+}
+
+cut_off_but_healthy() { # the new version had only not been waited for
+    start python backend
+    name_image backend-go
+    update "cut 1 compose restart"
+    same "exit code" "$code" 137
+    compose restart frontend >/dev/null 2>&1
+    people >/dev/null
+    "$tmp/add-person" Later
+    update
+    same "the next night: exit code" "$code" 0
+    says "cut off"
+    backend_is go
+    same "people" "$(people)" "Admin Annika Later"
+    untouched
+    nothing_left
+}
+
+cut_off_without_the_backup() {
+    local backup
+    start python backend
+    publish go-rename backend-go
+    name_image backend-go
+    update "cut 1 compose restart"
+    backup=$(find "$app/db-backups" -name 'hub-*.gz')
+    mv "$backup" "$tmp/away.gz"
+    update
+    same "the next night: exit code" "$code" 1
+    says "$backup"
+    says "$(image_id "$run/python")"
+    update
+    same "the night after: exit code" "$code" 1
+    says "nothing is updated"
+    same "the backend is stopped" "$(container backend '{{.State.Running}}')" false
+}
+
+backend_that_does_not_stop() {
+    start python backend
+    publish go-rename backend-go
+    name_image backend-go
+    update stop-fails
+    same "exit code" "$code" 1
+    says "THE ROLLBACK FAILED TOO"
+    same "doesn't say that the backend is stopped" "$(grep -c 'backend is stopped' "$tmp/output")" 0
+}
+
+full_disk() { # db-backups and logs are disks of 128 KB: in a container, as only root may mount them here
+    local before
+    docker build -q -t "$run/script" - >/dev/null <<EOF
+FROM docker:$(docker version -f '{{.Server.Version}}' | cut -d. -f1,2)-cli
+RUN apk add -q bash
+EOF
+    start go backend-go
+    publish go-rename backend-go
+    mkdir -p "$app/db-backups" "$app/logs"
+    before=$(restarts)
+    cat > "$tmp/nights" <<'EOF'
+night() { HEALTH_TIMEOUT=20 bash "$1/nas-update.sh"; echo "night $2: exit code $?, $(docker inspect -f '{{.Id}} {{.State.StartedAt}} {{.RestartCount}}' "$3")"; }
+head -c 1000000 /dev/zero > "$1/db-backups/filler"
+night "$1" 1 "$2"
+rm "$1/db-backups/filler"
+echo disk-fills > "$3/fault"
+night "$1" 2 "$2"
+night "$1" 3 "$2"
+EOF
+    : > "$tmp/calls"
+    docker run --rm --user "$(id -u):$(id -g)" --group-add "$(stat -c %g /var/run/docker.sock)" -e HOME=/tmp \
+        -v /var/run/docker.sock:/var/run/docker.sock -v "$tmp:$tmp" -e "PATH=$tmp/bin-in-container:/usr/local/bin:/usr/bin:/bin" \
+        --tmpfs "$app/db-backups:size=128k,uid=$(id -u),mode=700" --tmpfs "$app/logs:size=128k,uid=$(id -u),mode=700" \
+        --entrypoint bash "$run/script" "$tmp/nights" "$app" "$run-backend" "$tmp" </dev/null >"$tmp/output" 2>&1 || true
+    : > "$tmp/fault"
+    says "night 1: exit code 1, $before"
+    says "night 2: exit code 1"
+    says "THE ROLLBACK FAILED TOO"
+    same "the backup's name, each time it is told" "$(grep -c "The backup from just before the update: $app/db-backups/hub-.*gz" "$tmp/output")" 2
+    says "night 3: exit code 1"
+    says "nothing is updated"
+}
+
+broken_frontend() {
+    local before
+    start python backend
+    name_image backend-go
+    publish frontend-broken frontend
+    update
+    same "both new: exit code" "$code" 1
+    says "rolled back to the previous version, which is healthy"
+    backend_is python
+    frontend_is frontend-one
+    same "people" "$(people)" "Admin Annika"
+    start go backend-go
+    before=$(restarts)
+    publish frontend-broken frontend
+    update
+    same "only the frontend new: exit code" "$code" 1
+    says "rolled back to the previous version, which is healthy"
+    frontend_is frontend-one
+    same "the backend isn't restarted" "$(restarts)" "$before"
+    same "people" "$(people)" "Admin Annika"
+    untouched
+    nothing_left
+}
+
+hub_down_and_no_update() { # no registry, or no backup: the hub is started again all the same
+    local fault
+    for fault in pull-fails cut-second-backup; do
+        start python backend
+        docker stop "$run-backend" "$run-frontend" >/dev/null
+        update "$fault"
+        same "$fault: exit code" "$code" 1
+        says "started again"
+        backend_is python
+        same "people" "$(people)" "Admin Annika"
+    done
+}
+
+compose_file_with_a_mistake() {
+    local before
+    start python backend
+    before=$(restarts)
+    sed -i 's/^    restart: unless-stopped/   restart unless-stopped/' "$app/compose.yaml"
+    update pull-fails    # as "compose pull" does then
+    same "exit code" "$code" 1
+    says "compose.yaml"
+    same "doesn't blame the pull" "$(grep -c "pull failed" "$tmp/output")" 0
+    same "no restart" "$(restarts)" "$before"
+}
+
+signing_key() {
+    local good
+    start python backend
+    update
+    good=$(sha256sum < "$app/data/signing-key.pem")
+    cp "$app/data/signing-key.pem" "$tmp/key.pem"
+    : > "$app/data/signing-key.pem"
+    update
+    same "an empty key: exit code" "$code" 1
+    says "signing key"
+    same "the good copy is kept" "$(sha256sum < "$app/db-backups/signing-key.pem")" "$good"
+    sed 's/^M/N/' "$tmp/key.pem" > "$app/data/signing-key.pem"
+    update
+    same "another key: exit code" "$code" 0
+    same "the new one is copied" "$(sha256sum < "$app/db-backups/signing-key.pem")" "$(sha256sum < "$app/data/signing-key.pem")"
+    same "the older copy is kept, too" "$(cat "$app"/db-backups/signing-key-*.pem | sha256sum)" "$good"
+    rm "$app"/db-backups/signing-key*
+    ln -s /nowhere/at/all "$app/db-backups/signing-key.pem.new"
+    update
+    same "a copy that fails: exit code" "$code" 1
+    says "signing key"
+}
+
+two_at_once() {
+    start python backend
+    name_image backend-go
+    (
+        until grep -q "Stopping the backend" "$app/logs/update.log" 2>/dev/null; do sleep 0.1; done
+        code=0
+        PATH="$bin:$PATH" bash "$app/nas-update.sh" </dev/null >"$tmp/second" 2>&1 || code=$?
+        echo "exit code $code" >> "$tmp/second"
+    ) &
+    local second=$!
+    update
+    wait $second
+    same "the first: exit code" "$code" 0
+    same "the second is turned away" "$(grep -c "Another update is running\|exit code 1" "$tmp/second")" 2
+    backend_is go
+    same "people" "$(people)" "Admin Annika"
+}
+
+stale_lock() {
+    start python backend
+    # As the script before this one left it, empty after a power cut; then the pid of another program, as a link
+    mkdir "$app/.update.lock"
+    : > "$app/.update.lock/pid"
+    update
+    same "an empty one: exit code" "$code" 0
+    ln -sfn 1 "$app/.update.lock"
+    update
+    same "another program's: exit code" "$code" 0
+    says "Taking over the lock"
+    same "no lock is left" "$(find "$app" -maxdepth 1 -name '.update.lock*' | wc -l)" 0
 }
 
 only_the_frontend() {
@@ -489,9 +778,11 @@ networks:
 
 all="wanted_images python_to_go python_to_broken_go python_to_wrecking_go go_to_python crashing_go_to_python
     go_to_broken_go nothing_new cut_off_backup cut_off_second_backup failed_restore closed_terminal
-    only_the_frontend older_compose_file"
-# shellcheck disable=SC2086  # names, split on purpose
-[ $# -gt 0 ] || set -- $all
+    cut_off_before_the_new_version cut_off_update cut_off_after_the_restore cut_off_but_healthy cut_off_without_the_backup
+    backend_that_does_not_stop full_disk broken_frontend hub_down_and_no_update compose_file_with_a_mistake signing_key
+    two_at_once stale_lock only_the_frontend older_compose_file"
+# shellcheck disable=SC2046  # names, split on purpose
+[ $# -gt 0 ] || set -- $(tr -s ' \n' '\n' <<<"$all" | awk -v part="${PART:-1/1}" 'BEGIN { split(part, p, "/") } NR % p[2] == p[1] % p[2]')
 for name in "$@"; do
     echo "== $name"
     case_failed=0

@@ -170,8 +170,12 @@ jobs:
 
   # The NAS's update script with real containers of both backends: switching, undoing a broken update, quiet nights
   nas-update:
-    name: Update script
+    name: Update script (${{ matrix.part }})
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [1/3, 2/3, 3/3]
     steps:
       - uses: actions/checkout@v7
       - run: shellcheck --severity=warning scripts/nas-update.sh scripts/test-nas-update.sh
@@ -190,6 +194,7 @@ jobs:
           cache-from: type=gha,scope=backend-go
       - run: scripts/test-nas-update.sh
         env:
+          PART: ${{ matrix.part }}
           PYTHON_IMAGE: family-hub-backend:nas-update
           GO_IMAGE: family-hub-backend-go:nas-update
 
