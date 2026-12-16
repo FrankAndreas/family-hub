@@ -226,18 +226,27 @@ func TestWhatAnAddressIs(t *testing.T) {
 	w := apitest.New(t, nil)
 	w.Login(apitest.Admin)
 	w.AddPerson(apitest.Person{Name: "Lena"})
+	// The address of somebody new is the same as a changed one
+	added := func(address string) *apitest.Response {
+		return w.Call("POST", "/api/people", map[string]any{"name": "Tim", "pin": "1111", "email": address})
+	}
 	for _, good := range []string{"a@b.c", "Weiß@Example.ch", "a+b@x.y.z", strings.Repeat("ß", 250) + "@b.c"} {
 		if got := w.Call("PATCH", "/api/people/2", email(good)); got.Status != 200 {
 			t.Errorf("%q: %d %s", good, got.Status, got.Body)
 		}
+		if got := added(good); got.Status != 201 {
+			t.Errorf("%q, somebody new: %d %s", good, got.Status, got.Body)
+		}
+		w.Exec("DELETE FROM people WHERE name = 'Tim'")
 	}
 	w.Call("PATCH", "/api/people/2", email("Weiß@Example.ch"))
 	wantEmails(t, w, "Lena", "", "weiss@example.ch")
 	for _, bad := range []string{"", "a", "a@b", "a b@c.d", "a@b.c\n", "a@b@c.d", "a@b. ", "a@b.c ",
 		strings.Repeat("ß", 251) + "@b.c"} {
-		got := w.Call("PATCH", "/api/people/2", email(bad))
-		if got.Status != 422 || bad != "" && strings.Contains(string(got.Body), bad+`"`) {
-			t.Errorf("%q: %d %s", bad, got.Status, got.Body)
+		for _, got := range []*apitest.Response{w.Call("PATCH", "/api/people/2", email(bad)), added(bad)} {
+			if got.Status != 422 || bad != "" && strings.Contains(string(got.Body), bad+`"`) {
+				t.Errorf("%q: %d %s", bad, got.Status, got.Body)
+			}
 		}
 	}
 }

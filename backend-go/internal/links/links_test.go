@@ -122,7 +122,12 @@ func TestThreePerHourAtTheSameMoment(t *testing.T) {
 		var all sync.WaitGroup
 		for range 10 {
 			all.Go(func() {
-				url, ok, err := l.CreateLimited(context.Background(), k, person, "a@example.org")
+				var url string
+				var ok bool
+				err := db.InTx(context.Background(), w.DB, func(tx *q.Queries) (err error) {
+					url, ok, err = l.CreateLimited(context.Background(), tx, k, person, "a@example.org")
+					return err
+				})
 				if err != nil || ok != (url != "") {
 					t.Errorf("%q %v %v", url, ok, err)
 				}

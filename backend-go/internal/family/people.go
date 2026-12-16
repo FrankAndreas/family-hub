@@ -122,7 +122,7 @@ func (f *People) Add(ctx context.Context, actor q.Person, n NewPerson) (q.Person
 		return q.Person{}, err
 	}
 	if confirm {
-		if err := f.sendConfirmation(ctx, added); err != nil {
+		if err := f.sendConfirmation(ctx, added.ID); err != nil {
 			return q.Person{}, err
 		}
 	}
@@ -214,7 +214,7 @@ func (f *People) Change(ctx context.Context, actor q.Person, id int64, patch Pat
 		confirm = !open
 	}
 	if confirm {
-		if err := f.sendConfirmation(ctx, changed); err != nil {
+		if err := f.sendConfirmation(ctx, id); err != nil {
 			return q.Person{}, err
 		}
 	}
@@ -299,8 +299,9 @@ func (f *People) ChangeLook(ctx context.Context, id int64, look Look) (p q.Perso
 
 func notLoggedIn() error { return apierr.New(http.StatusUnauthorized, "not_logged_in", nil) }
 
-// stillParent refuses what the guards would refuse by now: hashing or checking a PIN takes a while, and the login may
-// have ended since, or the one asking is no parent any more.
+// stillParent looks at the one asking again: hashing or checking a PIN takes a while, and since the guards they may have
+// been deactivated, logged out everywhere or given a new PIN, or be no parent any more. A plain "Log out" of this login
+// meanwhile isn't noticed: the change was asked for before it.
 func stillParent(ctx context.Context, tx *q.Queries, actor q.Person) error {
 	now, err := tx.PersonByID(ctx, actor.ID)
 	switch {
@@ -394,8 +395,8 @@ func update(ctx context.Context, tx *q.Queries, p q.Person) (q.Person, error) {
 }
 
 // activeNamed is the active person with this name, whatever its case; false without one.
-func (f *People) activeNamed(ctx context.Context, name string) (q.Person, bool, error) {
-	p, err := q.New(f.db).PersonByNameKey(ctx, pytext.NameKey(name))
+func activeNamed(ctx context.Context, tx *q.Queries, name string) (q.Person, bool, error) {
+	p, err := tx.PersonByNameKey(ctx, pytext.NameKey(name))
 	if errors.Is(err, sql.ErrNoRows) {
 		return q.Person{}, false, nil
 	}
