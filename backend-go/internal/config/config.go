@@ -1,0 +1,138 @@
+// Package config reads the hub's settings from the environment (README_DOCKER.md lists them), once at the start.
+package config
+
+import (
+	"errors"
+	"fmt"
+	"log/slog"
+	"regexp"
+	"strings"
+
+	"github.com/frankandreas/family-hub/backend/internal/pytext"
+)
+
+// Themes are the apps' looks (family-hub-theme); a person without a choice gets DefaultTheme.
+var Themes = []string{"aurora", "light", "pastel"}
+
+// DefaultTheme is the theme of people who haven't picked one.
+const DefaultTheme = "aurora"
+
+// Settings are the hub's settings. An empty string or list: not set.
+type Settings struct {
+	DatabaseURL string
+	// DataDir has the signing key (and the database, by default).
+	DataDir string
+	// DefaultLanguage ("de" or "en") is the language of people who haven't picked one.
+	DefaultLanguage string
+	// InitialAdminPIN is the first parent's PIN on an empty database; random when unset.
+	InitialAdminPIN string
+	// CookieDomain is the login cookie's domain at home (e.g. local.<domain>); empty: the hub's own address only.
+	CookieDomain string
+	// CookieSecure is off only for plain http in development and tests (COOKIE_INSECURE=1).
+	CookieSecure bool
+	// CFTeamDomain and CFAudience are Cloudflare Access outside: the team's domain and the applications' audience tags.
+	CFTeamDomain string
+	CFAudience   []string
+	// ResendAPIKey and MailFrom are for mails through Resend (PIN reset, address confirmation).
+	ResendAPIKey string
+	MailFrom     string
+	// HubPublicURL is the hub's address at home, for the links in mails; without a trailing "/".
+	HubPublicURL string
+	// MailOutbox is for browser tests only: mails go to this file instead of Resend.
+	MailOutbox string
+	// PlannerURL is the planner as the backend reaches it, for the wall; empty: no calendar screen.
+	PlannerURL string
+	// PhotoDir is the wall's photo folder inside the container; empty: no photos.
+	PhotoDir string
+	// WallHosts are the names /api/wall/* answers under; empty: any.
+	WallHosts []string
+}
+
+// publicURL is https, or plain http only for a development server on this machine. Go's \s is ASCII only: the class
+// has Python's other whitespace too.
+var publicURL = regexp.MustCompile(
+	`^(https://[^/` + space + `]+|http://(localhost|127\.0\.0\.1)(:\d+)?)(/[^` + space + `]*)?$`)
+
+const space = `\s\v\x1c-\x1f\x{85}\p{Z}`
+
+// DatabaseURL is DATABASE_URL with its default. The commands for a backup need only this one, and work whatever is
+// wrong with the other settings.
+func DatabaseURL(getenv func(string) string) string {
+	return value(getenv, "DATABASE_URL", "sqlite:///./data/hub.db")
+}
+
+// FromEnv reads the settings through getenv (os.Getenv). The error names the variable that stops the start.
+func FromEnv(getenv func(string) string) (Settings, error) {
+	env := func(name string) string { return value(getenv, name, "") }
+	s := Settings{
+		DatabaseURL:     DatabaseURL(getenv),
+		DataDir:         value(getenv, "DATA_DIR", "./data"),
+		DefaultLanguage: "de",
+		InitialAdminPIN: env("INITIAL_ADMIN_PIN"),
+		CookieDomain:    env("COOKIE_DOMAIN"),
+		CookieSecure:    env("COOKIE_INSECURE") != "1",
+		CFTeamDomain:    env("CF_TEAM_DOMAIN"),
+		CFAudience:      list(env("CF_AUDIENCE")),
+		ResendAPIKey:    env("RESEND_API_KEY"),
+		MailFrom:        env("MAIL_FROM"),
+		HubPublicURL:    env("HUB_PUBLIC_URL"),
+		MailOutbox:      env("MAIL_OUTBOX"),
+		PlannerURL:      strings.TrimRight(env("PLANNER_URL"), "/"),
+		PhotoDir:        env("PHOTO_DIR"),
+		WallHosts:       list(strings.ToLower(env("WALL_HOSTS"))),
+	}
+	if strings.ToLower(env("DEFAULT_LANGUAGE")) == "en" {
+		s.DefaultLanguage = "en"
+	}
+	if s.HubPublicURL != "" && !publicURL.MatchString(s.HubPublicURL) {
+		return Settings{}, errors.New("HUB_PUBLIC_URL must start with https:// (e.g. https://home.local.<domain>)")
+	}
+	s.HubPublicURL = strings.TrimRight(s.HubPublicURL, "/")
+	return s, nil
+}
+
+// value is the variable without spaces around it; def when nothing is left.
+func value(getenv func(string) string, name, def string) string {
+	if v := pytext.Strip(getenv(name)); v != "" {
+		return v
+	}
+	return def
+}
+
+// list is the entries of a comma-separated value, without the empty ones.
+func list(s string) []string {
+	var out []string
+	for _, part := range strings.Split(s, ",") {
+		if part = pytext.Strip(part); part != "" {
+			out = append(out, part)
+		}
+	}
+	return out
+}
+
+// MailConfigured tells whether the hub can send mails.
+func (s Settings) MailConfigured() bool {
+	return s.ResendAPIKey != "" && s.MailFrom != "" && s.HubPublicURL != ""
+}
+
+// LogSummary logs what is switched on, at the start; never a secret.
+func (s Settings) LogSummary() {
+	outside := s.CFTeamDomain != "" && len(s.CFAudience) > 0
+	if s.CFTeamDomain != "" && !outside {
+		slog.Warn("CF_TEAM_DOMAIN is set but CF_AUDIENCE isn't: nobody can log in from outside")
+	}
+	if (s.ResendAPIKey != "" || s.MailFrom != "" || s.HubPublicURL != "") && !s.MailConfigured() {
+		slog.Warn("Mails need RESEND_API_KEY, MAIL_FROM and HUB_PUBLIC_URL; one is missing, so mails are off")
+	}
+	if (s.PlannerURL != "" || s.PhotoDir != "") && len(s.WallHosts) == 0 {
+		slog.Warn("The wall shows events or photos without a login: set WALL_HOSTS to the hub's name at home")
+	}
+	slog.Info(fmt.Sprintf("Login from outside: %s. Mails: %s.", onOff(outside), onOff(s.MailConfigured())))
+}
+
+func onOff(on bool) string {
+	if on {
+		return "on"
+	}
+	return "off"
+}
