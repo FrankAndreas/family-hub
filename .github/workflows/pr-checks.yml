@@ -49,6 +49,34 @@ jobs:
             -e HOME=/tmp -e GOCACHE=/tmp/go-build -e GOMODCACHE=/tmp/go-mod -e GOFLAGS=-buildvcs=false \
             family-hub-go-dev sh -c 'go vet ./... && go test ./... && CGO_ENABLED=0 go build ./hub/...'
 
+  # The Go backend (backend-go/): vet and tests run in the same dev image as the Go module's
+  backend-go:
+    name: Go backend tests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: docker/setup-buildx-action@v4
+      - uses: docker/build-push-action@v7
+        with:
+          context: go
+          file: go/dev.Dockerfile
+          tags: family-hub-go-dev
+          load: true
+          cache-from: type=gha,scope=go-dev
+          cache-to: type=gha,mode=max,scope=go-dev
+      - run: |
+          docker run --rm -v "$PWD":/src -w /src/backend-go \
+            -e HOME=/tmp -e GOCACHE=/tmp/go-build -e GOMODCACHE=/tmp/go-mod -e GOFLAGS=-buildvcs=false \
+            family-hub-go-dev sh -c 'go vet ./... && go test ./...'
+      # The generated query code is committed: it must be what sqlc (the version the dev image pins) makes of the
+      # queries now. Untracked files count as a difference too
+      - run: |
+          docker run --rm -v "$PWD":/src -w /src/backend-go \
+            -e HOME=/tmp -e GOCACHE=/tmp/go-build -e GOMODCACHE=/tmp/go-mod -e GOFLAGS=-buildvcs=false \
+            family-hub-go-dev sqlc generate
+          git add --intent-to-add backend-go/internal/db/q
+          git diff --exit-code -- backend-go/internal/db/q
+
   theme:
     name: Theme package contents
     runs-on: ubuntu-latest

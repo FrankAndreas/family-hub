@@ -1,0 +1,176 @@
+package config_test
+
+import (
+	"bytes"
+	"log/slog"
+	"reflect"
+	"strings"
+	"testing"
+
+	"github.com/frankandreas/family-hub/backend/internal/config"
+)
+
+// from reads the settings from these variables only.
+func from(t *testing.T, env map[string]string) config.Settings {
+	t.Helper()
+	found, err := config.FromEnv(func(name string) string { return env[name] })
+	if err != nil {
+		t.Fatal(err)
+	}
+	return found
+}
+
+func TestSettingsFromTheEnvironment(t *testing.T) {
+	found := from(t, map[string]string{
+		"DEFAULT_LANGUAGE": " EN ",
+		"COOKIE_INSECURE":  "1",
+		"COOKIE_DOMAIN":    "",
+		"CF_AUDIENCE":      "aud-1, ,aud-2",
+		"HUB_PUBLIC_URL":   "https://home.local.example.ch/",
+	})
+	if found.DefaultLanguage != "en" {
+		t.Errorf("DefaultLanguage = %q", found.DefaultLanguage)
+	}
+	if found.CookieSecure {
+		t.Error("CookieSecure is on")
+	}
+	if found.CookieDomain != "" {
+		t.Errorf("CookieDomain = %q", found.CookieDomain)
+	}
+	if want := []string{"aud-1", "aud-2"}; !reflect.DeepEqual(found.CFAudience, want) {
+		t.Errorf("CFAudience = %q, want %q", found.CFAudience, want)
+	}
+	if found.HubPublicURL != "https://home.local.example.ch" {
+		t.Errorf("HubPublicURL = %q", found.HubPublicURL)
+	}
+	if found.MailConfigured() {
+		t.Error("mails are on")
+	}
+	// Unknown languages stay German
+	if got := from(t, map[string]string{"DEFAULT_LANGUAGE": "fr"}).DefaultLanguage; got != "de" {
+		t.Errorf("DEFAULT_LANGUAGE=fr: %q, want de", got)
+	}
+}
+
+// Compose sets every variable, most of them empty: empty and blank mean the default, as unset does.
+func TestEmptySettingsAreTheDefaults(t *testing.T) {
+	want := config.Settings{
+		DatabaseURL: "sqlite:///./data/hub.db", DataDir: "./data", DefaultLanguage: "de", CookieSecure: true,
+	}
+	for _, value := range []string{"", " \t"} {
+		found, err := config.FromEnv(func(string) string { return value })
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !reflect.DeepEqual(found, want) {
+			t.Errorf("every variable %q: %+v, want %+v", value, found, want)
+		}
+	}
+}
+
+func TestEverySettingHasItsVariable(t *testing.T) {
+	found := from(t, map[string]string{
+		"DATABASE_URL":      " sqlite:////data/hub.db ",
+		"DATA_DIR":          "/data",
+		"INITIAL_ADMIN_PIN": "4711",
+		"COOKIE_DOMAIN":     "local.example.ch",
+		"COOKIE_INSECURE":   "true", // only "1" counts
+		"CF_TEAM_DOMAIN":    "family.cloudflareaccess.example",
+		"RESEND_API_KEY":    "key",
+		"MAIL_FROM":         "hub@example.org",
+		"HUB_PUBLIC_URL":    "https://home.local.example.ch",
+		"MAIL_OUTBOX":       "/tmp/outbox",
+		"PLANNER_URL":       "http://planner:8000//",
+		"PHOTO_DIR":         "/photos",
+		"WALL_HOSTS":        " Home.Local.example.ch,, wall.local.example.ch ",
+	})
+	want := config.Settings{
+		DatabaseURL: "sqlite:////data/hub.db", DataDir: "/data", DefaultLanguage: "de", InitialAdminPIN: "4711",
+		CookieDomain: "local.example.ch", CookieSecure: true, CFTeamDomain: "family.cloudflareaccess.example",
+		ResendAPIKey: "key", MailFrom: "hub@example.org", HubPublicURL: "https://home.local.example.ch",
+		MailOutbox: "/tmp/outbox", PlannerURL: "http://planner:8000", PhotoDir: "/photos",
+		WallHosts: []string{"home.local.example.ch", "wall.local.example.ch"},
+	}
+	if !reflect.DeepEqual(found, want) {
+		t.Errorf("found %+v\nwant  %+v", found, want)
+	}
+	if !found.MailConfigured() {
+		t.Error("mails are off")
+	}
+}
+
+// The links in mails reset PINs: never over plain http, except a development server on this machine
+func TestAWrongAddressStopsTheStart(t *testing.T) {
+	for _, address := range []string{
+		"home.local.example.ch", "http://home.local.example.ch", "ftp://home.local.example.ch",
+		"https://", "https:///path", "https://home local.example.ch", "https://home local.example.ch",
+		"https://home.local.example.ch/a b", "http://localhost.example.ch", "http://localhost:", "HTTPS://home.local.example.ch",
+	} {
+		_, err := config.FromEnv(func(name string) string {
+			return map[string]string{"HUB_PUBLIC_URL": address}[name]
+		})
+		if err == nil || !strings.Contains(err.Error(), "HUB_PUBLIC_URL") {
+			t.Errorf("%q: %v, want an error naming HUB_PUBLIC_URL", address, err)
+		}
+	}
+	for _, address := range []string{"http://localhost:3110", "http://127.0.0.1", "https://home.local.example.ch:8443/hub"} {
+		if got := from(t, map[string]string{"HUB_PUBLIC_URL": address}).HubPublicURL; got != address {
+			t.Errorf("%q became %q", address, got)
+		}
+	}
+}
+
+// summary is what LogSummary logs about these variables.
+func summary(t *testing.T, env map[string]string) string {
+	t.Helper()
+	var out bytes.Buffer
+	before := slog.Default()
+	slog.SetDefault(slog.New(slog.NewTextHandler(&out, nil)))
+	defer slog.SetDefault(before)
+	from(t, env).LogSummary()
+	return out.String()
+}
+
+func TestHalfAMailSetupIsReported(t *testing.T) {
+	logged := summary(t, map[string]string{"RESEND_API_KEY": "secret-key"})
+	if !strings.Contains(logged, "mails are off") {
+		t.Errorf("logged %q", logged)
+	}
+	if strings.Contains(logged, "secret-key") {
+		t.Errorf("the key is in the log: %q", logged)
+	}
+}
+
+func TestTheSummarySaysWhatIsOn(t *testing.T) {
+	const (
+		noAudience = "CF_TEAM_DOMAIN is set but CF_AUDIENCE isn't: nobody can log in from outside"
+		openWall   = "The wall shows events or photos without a login: set WALL_HOSTS to the hub's name at home"
+	)
+	mails := map[string]string{
+		"RESEND_API_KEY": "key", "MAIL_FROM": "hub@example.org", "HUB_PUBLIC_URL": "https://home.local.example.ch",
+	}
+	for _, c := range []struct {
+		name     string
+		env      map[string]string
+		info     string
+		warnings []string
+	}{
+		{"nothing", nil, "Login from outside: off. Mails: off.", nil},
+		{"mails", mails, "Login from outside: off. Mails: on.", nil},
+		{"outside", map[string]string{"CF_TEAM_DOMAIN": "x", "CF_AUDIENCE": "y"}, "Login from outside: on. Mails: off.", nil},
+		{"half of outside", map[string]string{"CF_TEAM_DOMAIN": "x"}, "Login from outside: off. Mails: off.", []string{noAudience}},
+		{"an open wall", map[string]string{"PHOTO_DIR": "/photos"}, "Login from outside: off. Mails: off.", []string{openWall}},
+		{"an open calendar", map[string]string{"PLANNER_URL": "http://planner"}, "Login from outside: off. Mails: off.", []string{openWall}},
+		{"a closed wall", map[string]string{"PHOTO_DIR": "/photos", "WALL_HOSTS": "home"}, "Login from outside: off. Mails: off.", nil},
+	} {
+		logged := summary(t, c.env)
+		for _, want := range append(c.warnings, c.info) {
+			if !strings.Contains(logged, want) {
+				t.Errorf("%s: logged %q, want %q", c.name, logged, want)
+			}
+		}
+		if n := strings.Count(logged, "level=WARN"); n != len(c.warnings) {
+			t.Errorf("%s: %d warnings, want %d: %s", c.name, n, len(c.warnings), logged)
+		}
+	}
+}
