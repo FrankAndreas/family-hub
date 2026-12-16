@@ -37,7 +37,7 @@ APP_DIR=""
 for arg in "$@"; do
     case "$arg" in
         --force) FORCE=1 ;;
-        -h|--help) sed -n '2,25p' "$0"; exit 0 ;;
+        -h|--help) sed -n '2,/^$/{/^#/p;}' "$0"; exit 0 ;;
         *) APP_DIR="$arg" ;;
     esac
 done
@@ -65,12 +65,20 @@ PARTIAL="$BACKUP_DIR/.partial"
 # (flock isn't available everywhere). It counts only while that process is still
 # this script (and not this very run, which may have got the same id after a restart)
 LOCK="$APP_DIR/.update.lock"
-[ -L "$LOCK" ] || rm -rf "$LOCK"    # a folder, left by an older version of this script
+is_this_script() { grep -qaF "$(basename "$0")" "/proc/$1/cmdline" 2>/dev/null; }
 lock_is_stale() {
     local pid
     pid=$(readlink "$LOCK")
-    [ "$pid" = $$ ] || ! grep -qaF "$(basename "$0")" "/proc/$pid/cmdline" 2>/dev/null
+    [ "$pid" = $$ ] || ! is_this_script "$pid"
 }
+if [ ! -L "$LOCK" ] && [ -e "$LOCK" ]; then
+    # A folder: from an older version of this script, which may still be running
+    if is_this_script "$(cat "$LOCK/pid" 2>/dev/null)"; then
+        log "Another update is running (an older version of this script)"
+        exit 1
+    fi
+    rm -rf "$LOCK"
+fi
 if ! ln -sn $$ "$LOCK" 2>/dev/null; then
     [ -L "$LOCK" ] || fail "cannot make the lock $LOCK"
     if lock_is_stale && rm -f "$LOCK" && ln -sn $$ "$LOCK" 2>/dev/null; then
@@ -86,27 +94,43 @@ trap 'rm -f "$PARTIAL" "$LOCK"' EXIT
 # step is a rename, which needs no space on a full disk and is never half done. Removed when the hub is healthy again.
 STOPPING="$BACKUP_DIR/UPDATE-STOPPING.txt"   # the old version is being stopped, nothing can have been changed
 STARTED="$BACKUP_DIR/UPDATE-STARTED.txt"     # the new version may have started and changed the database
+UNDOING="$BACKUP_DIR/UPDATE-UNDOING.txt"     # the new version is stopped; images and database are being put back
 UNDONE="$BACKUP_DIR/UPDATE-UNDONE.txt"       # images and database are the old ones again, only the start is left
 UNDO_FAILED="$BACKUP_DIR/UNDO-FAILED.txt"    # someone has to undo it by hand; until then nothing is started or updated
 marker=""                    # the file of this update
 old_backend="" old_frontend=""    # the images to go back to (ids); empty: not changed by the update
+new_backend="" new_frontend=""    # the images it installs (ids)
 backup=""                    # the database backup of this update
+copies=""                    # what its rollback threw away: the database as the new version left it (keep_database)
+image_id() { docker image inspect -f '{{.Id}}' "$1" 2>/dev/null; }
 write_marker() {
     printf '%s\n' "An update of the hub began on $(date '+%Y-%m-%d %H:%M:%S'). nas-update.sh reads this file and removes it at the end." \
         "To undo the update by hand: README_DOCKER.md, \"Rolling back an update by hand\"." \
-        "backup=$backup" "backend=$old_backend" "frontend=$old_frontend" > "$BACKUP_DIR/.marker" \
+        "backup=$backup" "backend=$old_backend" "frontend=$old_frontend" \
+        "new_backend=$(image_id "$backend_image")" "new_frontend=$(image_id "$frontend_image")" > "$BACKUP_DIR/.marker" \
         && mv -f "$BACKUP_DIR/.marker" "$STOPPING" && sync && marker=$STOPPING
 }
+# All that were made since the update began: a rollback that was cut off leaves one, and the next run makes another
+# shellcheck disable=SC2005,SC2046  # on one line
+find_copies() { copies=$(echo $(find "$BACKUP_DIR" -name 'undone-*.gz' -newer "$marker" | sort)); }
 read_marker() {
     marker=$1
     backup=$(sed -n 's/^backup=//p' "$marker")
     old_backend=$(sed -n 's/^backend=//p' "$marker")
     old_frontend=$(sed -n 's/^frontend=//p' "$marker")
+    new_backend=$(sed -n 's/^new_backend=//p' "$marker")
+    new_frontend=$(sed -n 's/^new_frontend=//p' "$marker")
+    find_copies
 }
-update_is_over() { [ -z "$marker" ] || { rm -f "$marker" && sync; }; }
+update_is_over() {
+    [ -n "$marker" ] || return 0
+    rm -f "$marker" 2>>"$LOG_FILE" && sync && return 0
+    log "FAILED: $marker can't be removed: delete it by hand, or the next run thinks that the update was cut off (reason in $LOG_FILE)"
+    return 1
+}
 next_step() { mv -f "$marker" "$1" && sync && marker=$1; }
 by_hand() {
-    echo "The backup from just before the update: $backup. The images from before:${old_backend:+ backend $old_backend}${old_frontend:+ frontend $old_frontend}. Put them back by hand, then delete $UNDO_FAILED (README_DOCKER.md, \"Rolling back an update by hand\")"
+    echo "The backup from just before the update: $backup. ${copies:+The database as the new version left it: $copies. }The images from before:${old_backend:+ backend $old_backend}${old_frontend:+ frontend $old_frontend}. Put them back by hand, then delete $UNDO_FAILED (README_DOCKER.md, \"Rolling back an update by hand\")"
 }
 if [ -e "$UNDO_FAILED" ]; then
     read_marker "$UNDO_FAILED"
@@ -180,8 +204,9 @@ previous_name() {
 
 # Runs "sh -c <arguments>" in the running backend. If it is stopped or keeps
 # restarting (a container between two starts takes no commands), in a one-off
-# container of the same image on the same data. Without any backend container, in
-# a one-off container of the image the compose file names.
+# container on the same data, of the image from before if an update is being
+# undone: that one works. Without any backend container, in a one-off container
+# of the image the compose file names.
 backend_sh() {
     if [ -z "$backend_cid" ]; then
         compose run --rm --no-deps -T --entrypoint sh backend -c "$@"
@@ -191,7 +216,7 @@ backend_sh() {
         # Not "compose run": the compose file may name another image by now, perhaps a broken one
         docker run --rm --network none --volumes-from "$backend_cid" -e "DATABASE_URL=$database_url" \
             --user "$(docker inspect -f '{{.Config.User}}' "$backend_cid")" --entrypoint sh \
-            "$(docker inspect -f '{{.Image}}' "$backend_cid")" -c "$@"
+            "${old_backend:-$(docker inspect -f '{{.Image}}' "$backend_cid")}" -c "$@"
     fi
 }
 
@@ -240,7 +265,7 @@ needs_update() {
     cid=$(container_of "$1")
     [ -z "$cid" ] && return 0
     running=$(docker inspect -f '{{.Image}}' "$cid")
-    wanted=$(docker image inspect -f '{{.Id}}' "$2" 2>/dev/null) || return 0
+    wanted=$(image_id "$2") || return 0
     [ "$running" != "$wanted" ]
 }
 
@@ -372,7 +397,8 @@ not_updating() {
     else
         note="the hub isn't installed completely"
     fi
-    rm -f "$STOPPING"
+    marker=$STOPPING
+    update_is_over
     fail "$1, not updating; $note (reasons in $LOG_FILE)"
 }
 
@@ -390,22 +416,46 @@ give_up() {
     fail "$1. THE ROLLBACK FAILED TOO. $state. $(by_hand). Reasons in $LOG_FILE"
 }
 
+# Keeps the database as the new version left it, before the backup replaces it: the family may have used it. A
+# database no backup can be made of (damaged, or a transaction was cut off) is copied as it is, with the files that belong
+# to it; the sizes tell whether the copies are whole
+keep_database() {
+    local base suffix size file
+    base="$BACKUP_DIR/undone-$(date '+%Y%m%d-%H%M%S')"
+    if make_backup "$base.sqlite.gz"; then
+        find_copies
+        return 0
+    fi
+    for suffix in "" -wal -journal; do
+        file="$base.raw$suffix.gz"
+        # shellcheck disable=SC2016  # expanded by the container's sh
+        size=$(backend_sh 'f="${DATABASE_URL#sqlite:///}$0"; if [ -e "$f" ]; then wc -c < "$f"; else echo none; fi' "$suffix" 2>>"$LOG_FILE")
+        [ "$size" != none ] || [ -z "$suffix" ] || continue
+        # shellcheck disable=SC2016
+        if ! backend_sh 'cat "${DATABASE_URL#sqlite:///}$0"' "$suffix" 2>>"$LOG_FILE" | gzip > "$file" \
+            || [ -z "$size" ] || [ "$(gzip -dc "$file" | wc -c)" -ne "$size" ]; then
+            rm -f "$base".raw*
+            return 1
+        fi
+    done
+    find_copies
+}
+
 # The last step of a rollback: the old version starts. It fails in any case, so that the Task Scheduler's mail tells
 start_old_version() {
     status="docker compose can't start it"
     if compose up -d $APP_SERVICES >>"$LOG_FILE" 2>&1 && compose restart frontend >>"$LOG_FILE" 2>&1 && wait_healthy; then
         update_is_over
-        fail "$1; rolled back to the previous version, which is healthy (see $LOG_FILE)"
+        fail "$1; rolled back to the previous version, which is healthy (see $LOG_FILE)${copies:+. The database as the new version left it is kept as $copies}"
     fi
     save_logs
-    fail "$1; rolled back to the previous version, but the hub isn't healthy with it either ($status); last logs in $LOG_FILE, database backup: $backup"
+    fail "$1; rolled back to the previous version, but the hub isn't healthy with it either ($status); last logs in $LOG_FILE, database backup: $backup${copies:+, the database as the new version left it: $copies}"
 }
 
 # A broken update is undone at once: the hub is the login of every family app, so the family would be locked out of
 # all of them until someone rolls back by hand. The previous images come back, and the database from just before the
-# update (the new version may have changed it).
+# update (the new version may have changed it). $2: "must copy" if the family may have used the new version for longer
 roll_back() {
-    local cid
     if [ -z "$marker" ]; then
         [ -n "$changed" ] || fail "$1; the images are the same as before, so look at $compose_file and .env (last logs in $LOG_FILE)"
         fail "$1; no previous version to go back to${backup:+ (database backup: $backup)}"
@@ -414,8 +464,17 @@ roll_back() {
     if [ -n "$old_backend" ]; then
         # Nothing may write to the database while it is put back
         compose stop backend >>"$LOG_FILE" 2>&1
-        cid=$(container_of backend) || give_up "$1; the new backend can't be looked up"
-        ! is_running "$cid" || give_up "$1; the new backend can't be stopped"
+        backend_cid=$(container_of backend) || give_up "$1; the new backend can't be looked up"
+        ! is_running "$backend_cid" || give_up "$1; the new backend can't be stopped"
+        if ! keep_database; then
+            # In a run of its own the new version's data is minutes old: there the family's login is worth more
+            [ -z "${2:-}" ] || give_up "$1; the database can't be copied, so nothing was overwritten"
+            log "The database as the new version left it couldn't be copied (reason in $LOG_FILE)"
+        fi
+    fi
+    # From here on it must be undone to the end, whatever runs
+    [ "$marker" = "$UNDOING" ] || next_step "$UNDOING" || give_up "$1; $marker can't be renamed"
+    if [ -n "$old_backend" ]; then
         docker tag "$old_backend" "$backend_image" 2>>"$LOG_FILE" || give_up "$1; the old image can't be put back as $backend_image"
         log "$backend_image is the previous image again"
     fi
@@ -432,14 +491,25 @@ roll_back() {
     start_old_version "$1"
 }
 
+# Starts the new version of an update that was cut off: by the compose file if its names still stand for that version (the
+# update may not have come that far), else the containers as they are
+start_new_version() {
+    if [ "$(image_id "$backend_image")" = "$new_backend" ] && [ "$(image_id "$frontend_image")" = "$new_frontend" ]; then
+        compose up -d $APP_SERVICES >>"$LOG_FILE" 2>&1 && compose restart frontend >>"$LOG_FILE" 2>&1
+    else
+        start_hub
+    fi
+}
+
 # Finishes an update that was cut off (a power cut, a kill). Before any pull: the images' names must still be those of that
 # update, and a newer version must not take a database that a broken one may have changed
 finish_cut_off_update() {
-    local image copy
+    local image healthy="" cid why="An update was cut off, and the new version isn't healthy"
     if [ -e "$STOPPING" ]; then
+        read_marker "$STOPPING"
         log "An update was cut off before the new version started, so nothing was changed: starting the hub again"
         start_hub
-        rm -f "$STOPPING"
+        update_is_over
         return
     fi
     if [ -e "$UNDONE" ]; then
@@ -450,14 +520,22 @@ finish_cut_off_update() {
         update_is_over
         exit 1
     fi
-    read_marker "$STARTED"
-    if is_running "$backend_cid"; then
-        compose restart frontend >>"$LOG_FILE" 2>&1
-        if wait_healthy; then
-            if [ "$(docker inspect -f '{{.Image}}' "$backend_cid")" = "$old_backend" ]; then
-                log "An update was cut off. The version from before runs and is healthy: nothing to undo"
+    if [ -e "$UNDOING" ]; then
+        # Whatever runs now, also if someone started it by hand: its database may not be put back yet
+        read_marker "$UNDOING"
+        why="An update was cut off while it was being undone"
+    else
+        read_marker "$STARTED"
+        log "An update was cut off while the new version was being started: starting it and waiting for it"
+        if start_new_version && wait_healthy; then healthy=yes; fi
+        find_containers    # they may have been made just now
+        if [ -n "$healthy" ]; then
+            cid=$backend_cid
+            [ -n "$old_backend" ] || cid=$frontend_cid    # the update was only for the frontend
+            if [ "$(docker inspect -f '{{.Image}}' "$cid")" = "${old_backend:-$old_frontend}" ]; then
+                log "The update was cut off, and the version from before runs and is healthy: nothing to undo"
             else
-                log "An update was cut off while the script waited for the new version. It is healthy: the update had succeeded"
+                log "The update was cut off, but the new version is healthy: the update had succeeded, and nothing is undone"
             fi
             update_is_over
             return
@@ -465,16 +543,12 @@ finish_cut_off_update() {
         save_logs
     fi
     for image in $old_backend $old_frontend; do
-        docker image inspect "$image" >/dev/null 2>&1 || give_up "An update was cut off, and the image from before is gone"
+        image_id "$image" >/dev/null || give_up "$why; the image from before is gone"
     done
     if [ -n "$old_backend" ]; then
-        backup_is_good "$backup" 2>>"$LOG_FILE" || give_up "An update was cut off, and its backup is gone or damaged"
-        # It may have been healthy for some time and used by the family: what is thrown away now is kept beside the backups
-        copy="$BACKUP_DIR/undone-$(date '+%Y%m%d-%H%M%S').sqlite.gz"
-        compose stop backend >>"$LOG_FILE" 2>&1
-        make_backup "$copy" && log "The database as the new version left it is kept as $copy"
+        backup_is_good "$backup" 2>>"$LOG_FILE" || give_up "$why; its backup is gone or damaged"
     fi
-    roll_back "An update was cut off, and the new version isn't healthy"
+    roll_back "$why" "must copy"
 }
 
 # Installs what $changed names
@@ -535,7 +609,7 @@ if [ -z "$backend_image" ] || [ -z "$frontend_image" ]; then
     fail "$APP_DIR/$compose_file names no image for the backend or the frontend, not updating"
 fi
 find_containers
-if [ -e "$STOPPING" ] || [ -e "$STARTED" ] || [ -e "$UNDONE" ]; then
+if [ -e "$STOPPING" ] || [ -e "$STARTED" ] || [ -e "$UNDOING" ] || [ -e "$UNDONE" ]; then
     protected finish_cut_off_update
     find_containers
 fi
@@ -582,7 +656,7 @@ else
             rm -f "$old" && log "Removed old backup $(basename "$old")"
         fi
     done
-    # What a cut-off update left (finish_cut_off_update)
+    # What rollbacks have thrown away (keep_database)
     find "$BACKUP_DIR" -name 'undone-*.gz' -mmin +$((BACKUP_MIN_DAYS * 24 * 60)) -exec rm -f {} \;
 fi
 
