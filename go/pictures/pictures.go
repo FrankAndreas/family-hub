@@ -43,7 +43,7 @@ static int pic_shrink(VipsImage *in, int edge, VipsImage **out) {
 
 // 8-bit RGB, whatever the picture was (CMYK, grey, 16 bits): what a JPEG for browsers holds. Transparency becomes
 // white, so black text on a transparent background stays readable.
-static int pic_rgb(VipsImage *in, VipsImage **out) {
+int pic_rgb(VipsImage *in, VipsImage **out) {
 	VipsImage *srgb;
 	if (vips_colourspace(in, &srgb, VIPS_INTERPRETATION_sRGB, NULL))
 		return -1;
@@ -74,6 +74,7 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"strings"
 	"sync"
 	"unsafe"
 
@@ -181,21 +182,27 @@ func Process(ctx context.Context, data []byte, o Options) (Processed, error) {
 	if len(data) == 0 {
 		return Processed{}, ErrUnreadable
 	}
+	return inSlot(ctx, func() (Processed, error) { return process(data, o) })
+}
+
+// inSlot runs f as the one picture being processed: others wait for their turn, or leave with ctx's error.
+func inSlot[T any](ctx context.Context, f func() (T, error)) (T, error) {
+	var zero T
 	if err := ctx.Err(); err != nil {
-		return Processed{}, err
+		return zero, err
 	}
 	select {
 	case slot <- struct{}{}:
 	case <-ctx.Done():
-		return Processed{}, ctx.Err()
+		return zero, ctx.Err()
 	}
 	defer func() { <-slot }()
-	// Deferred after the slot's release, so it runs first: still inside the slot, after process unref'd its images
+	// Deferred after the slot's release, so it runs first: still inside the slot, after f unref'd its images
 	defer release()
 	if whileProcessing != nil {
 		whileProcessing()
 	}
-	return process(data, o)
+	return f()
 }
 
 // slot is held while a picture is processed.
@@ -214,7 +221,13 @@ func process(data []byte, o Options) (Processed, error) {
 	defer C.free(buf)
 	size := C.size_t(len(data))
 
-	if err := checkHeader(buf, size, o); err != nil {
+	header := C.pic_header(buf, size)
+	if header == nil {
+		return Processed{}, unreadable()
+	}
+	err := checkHeader(header, o.Formats, o.MaxPixels)
+	C.g_object_unref(C.gpointer(header))
+	if err != nil {
 		return Processed{}, err
 	}
 	var shrunk *C.VipsImage
@@ -254,22 +267,24 @@ func process(data []byte, o Options) (Processed, error) {
 	return Processed{Content: content, Thumb: thumb, Width: int(img.Xsize), Height: int(img.Ysize)}, nil
 }
 
+// loaderName is the loader's name as in loaders, whether the picture came from a buffer or from a source
+// ("jpegload_buffer", "jpegload_source").
+func loaderName(header *C.VipsImage) string {
+	name := C.GoString(C.pic_loader(header))
+	return strings.TrimSuffix(strings.TrimSuffix(name, "_source"), "_buffer") + "_buffer"
+}
+
 // checkHeader refuses, from the header alone, a format not asked for and a picture of too many pixels.
-func checkHeader(buf unsafe.Pointer, size C.size_t, o Options) error {
-	header := C.pic_header(buf, size)
-	if header == nil {
-		return unreadable()
-	}
-	defer C.g_object_unref(C.gpointer(header))
-	format, known := loaders[C.GoString(C.pic_loader(header))]
-	if !known || !slices.Contains(o.Formats, format) {
+func checkHeader(header *C.VipsImage, formats []Format, maxPixels int64) error {
+	format, known := loaders[loaderName(header)]
+	if !known || !slices.Contains(formats, format) {
 		return ErrUnreadable
 	}
 	// libheif also opens AVIF, which is not among the formats
 	if format == HEIC && C.GoString(C.pic_heif_compression(header)) != "hevc" {
 		return ErrUnreadable
 	}
-	if int64(header.Xsize)*int64(header.Ysize) > o.MaxPixels {
+	if int64(header.Xsize)*int64(header.Ysize) > maxPixels {
 		return ErrUnreadable
 	}
 	return nil
