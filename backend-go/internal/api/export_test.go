@@ -93,7 +93,7 @@ func AddTestRoutes(h http.Handler) {
 		}
 	}
 	type output struct{ Body string }
-	for _, who := range []access{open, atHome, person, manager, parent} {
+	for _, who := range []access{open, atHome, person, manager, parent, managerOrOutside} {
 		register(h.(*handler).server, who, huma.Operation{
 			OperationID: "test-" + string(who), Method: http.MethodPost, Path: "/api/_test/" + string(who),
 		}, func(ctx context.Context, _ *input) (*output, error) {

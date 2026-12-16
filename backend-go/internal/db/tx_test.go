@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"path/filepath"
 	"testing"
 	"time"
 
@@ -85,5 +86,41 @@ func TestInTxSaysTheContextEndedWhenItEndsAtTheCommit(t *testing.T) {
 	})
 	if !errors.Is(err, context.Canceled) || stored(t, conn, "x") {
 		t.Errorf("InTx = %v, stored: %v; want context canceled, false", err, stored(t, conn, "x"))
+	}
+}
+
+// `hub reset-pin` writes beside the running server: a transaction that reads first and then writes waits its turn, too.
+func TestInTxWaitsForAnotherProcess(t *testing.T) {
+	url := "sqlite:///" + filepath.Join(t.TempDir(), "hub.db")
+	var conns [2]*sql.DB
+	for i := range conns {
+		conn, err := db.Open(url)
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { conn.Close() })
+		conns[i] = conn
+	}
+	if err := db.Setup(conns[0]); err != nil {
+		t.Fatal(err)
+	}
+	writing, done := make(chan struct{}), make(chan error, 1)
+	go func() {
+		done <- db.InTx(t.Context(), conns[0], func(tx *q.Queries) error {
+			err := tx.RecordVersion(t.Context(), "x")
+			close(writing)
+			time.Sleep(200 * time.Millisecond)
+			return err
+		})
+	}()
+	<-writing
+	err := db.InTx(t.Context(), conns[1], func(tx *q.Queries) error {
+		if _, err := tx.AlembicVersion(t.Context()); err != nil {
+			return err
+		}
+		return tx.RecordVersion(t.Context(), "y")
+	})
+	if other := <-done; err != nil || other != nil || !stored(t, conns[0], "x") || !stored(t, conns[0], "y") {
+		t.Errorf("%v and %v, want both stored", err, other)
 	}
 }

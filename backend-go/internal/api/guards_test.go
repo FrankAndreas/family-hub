@@ -79,11 +79,15 @@ func TestGuardsComeBeforeTheBody(t *testing.T) {
 				allowed("a parent without the manage cookie", sessionOnly)
 				allowed("outside", nobody, mama)
 				return
-			case "manager", "parent":
+			case "manager", "parent", "manager-or-outside":
 			default:
 				t.Fatalf("access %q: what may they do?", route.Access)
 			}
-			refused("outside", nobody, 403, "manage_at_home_only", mama)
+			if route.Access == "manager-or-outside" {
+				allowed("outside", nobody, mama)
+			} else {
+				refused("outside", nobody, 403, "manage_at_home_only", mama)
+			}
 			refused("without the manage cookie", sessionOnly, 403, "login_again")
 			refused("with another login's manage cookie", mixed, 403, "login_again")
 			if route.Access == "parent" {
@@ -94,7 +98,7 @@ func TestGuardsComeBeforeTheBody(t *testing.T) {
 			allowed("a parent", parent)
 		})
 	}
-	if len(seen) != 5 {
+	if len(seen) != 6 {
 		t.Errorf("only routes for %v", seen)
 	}
 }
@@ -203,7 +207,7 @@ func TestEveryRouteSaysWhoMayUseIt(t *testing.T) {
 			continue
 		case "home":
 			headers, status, code = apitest.Tunnel, 403, "login_at_home_only"
-		case "person", "manager", "parent":
+		case "person", "manager", "parent", "manager-or-outside":
 		default:
 			t.Errorf("%s doesn't say who may use it (%q)", name, route.Access)
 		}

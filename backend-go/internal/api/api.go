@@ -17,7 +17,9 @@ import (
 	"github.com/frankandreas/family-hub/backend/internal/apierr"
 	"github.com/frankandreas/family-hub/backend/internal/auth"
 	"github.com/frankandreas/family-hub/backend/internal/config"
+	"github.com/frankandreas/family-hub/backend/internal/family"
 	"github.com/frankandreas/family-hub/backend/internal/keys"
+	"github.com/frankandreas/family-hub/backend/internal/mailer"
 	"github.com/frankandreas/family-hub/backend/internal/pins"
 )
 
@@ -31,13 +33,16 @@ type Deps struct {
 	Auth *auth.Auth
 	// Pins checks the PINs (nil: a new one, at the real cost).
 	Pins *pins.Pins
+	// Mailer sends the mails (nil: a new one of the settings).
+	Mailer *mailer.Mailer
 	// Now is the clock of the hub's rules (nil: the real one); tests fix it.
 	Now func() time.Time
 }
 
 type server struct {
 	Deps
-	api huma.API
+	api    huma.API
+	people *family.People
 }
 
 // handler is what New returns; the tests read the routes from its server.
@@ -57,11 +62,18 @@ func New(deps Deps) http.Handler {
 	if deps.Pins == nil {
 		deps.Pins = pins.New(deps.DB, deps.Now, pins.Cost)
 	}
+	if deps.Mailer == nil {
+		deps.Mailer = mailer.New(deps.Settings)
+	}
 	mux := http.NewServeMux()
-	s := &server{Deps: deps, api: humago.New(mux, newConfig())}
+	s := &server{
+		Deps: deps, api: humago.New(mux, newConfig()),
+		people: family.New(deps.DB, deps.Settings, deps.Pins, deps.Mailer, deps.Now),
+	}
 	s.api.UseMiddleware(s.Auth.Guards(s.api).RequireAppHeader, keepRequest, s.onlyKnownKeys)
 	s.registerHealth()
 	s.registerLogin()
+	s.registerPeople()
 	s.registerKeys()
 	return &handler{unrouted(mux), s}
 }

@@ -122,7 +122,6 @@ func TestWhatALoginTakes(t *testing.T) {
 
 func TestOwnPINChangeKeepsManaging(t *testing.T) {
 	w := apitest.New(t, nil)
-	api.AddTestRoutes(w.Handler)
 	other := w.Device()
 	w.Login(apitest.Admin)
 	other.Login(apitest.Admin)
@@ -130,15 +129,15 @@ func TestOwnPINChangeKeepsManaging(t *testing.T) {
 	if got.Want(200, ""); got.JSON()["ok"] != true {
 		t.Errorf("%s", got.Body)
 	}
-	w.Call("POST", "/api/_test/manager", map[string]string{"name": "x"}).Want(200, "")
+	w.Get("/api/people").Want(200, "")
 	// Other devices are logged out
 	other.Get("/api/me").Want(401, "not_logged_in")
 	w.Device().TryLogin(apitest.Admin, apitest.AdminPIN).Want(401, "wrong_name_or_pin")
 	w.Device().Login(apitest.Admin, "1357")
 }
 
-// Go's JSON takes a key in other letters for the property, and Huma's validation doesn't look at it: to both it must be
-// unknown, as in Python.
+// Go's JSON takes a key in other letters for the property, and so does Huma's validation: to both it must be unknown, as
+// in Python.
 func TestAKeyInOtherLettersIsUnknown(t *testing.T) {
 	for _, body := range []string{
 		`{"old_pin": "1234", "pin": "1357", "PIN": "abc"}`,
@@ -417,11 +416,11 @@ func TestALoginInUseIsRenewed(t *testing.T) {
 	if s.JTI != jti || m.SID != jti {
 		t.Errorf("the login %s became %s and %s", jti, s.JTI, m.SID)
 	}
-	// Still one login: ending it ends every copy of it
+	// Still one login: it manages, and logging out ends every copy of it
 	if w.Cookie(auth.SessionCookie) != session.Value {
 		t.Fatal("the browser didn't take the cookie")
 	}
-	w.Get("/api/me").Want(200, "")
+	w.Get("/api/people").Want(200, "")
 	w.Call("POST", "/api/logout", nil).Want(200, "")
 	if _, ok, err := w.Auth.PersonForToken(t.Context(), old); ok || err != nil {
 		t.Errorf("the older copy: %v %v, want no login", ok, err)

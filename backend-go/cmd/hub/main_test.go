@@ -19,8 +19,10 @@ import (
 	"time"
 
 	"github.com/frankandreas/family-hub/backend/internal/api"
+	"github.com/frankandreas/family-hub/backend/internal/config"
 	"github.com/frankandreas/family-hub/backend/internal/db"
 	"github.com/frankandreas/family-hub/backend/internal/keys"
+	"github.com/frankandreas/family-hub/backend/internal/mailer"
 )
 
 func TestServeListensOn8000OrTheGivenPort(t *testing.T) {
@@ -49,7 +51,7 @@ func TestServeListensOn8000OrTheGivenPort(t *testing.T) {
 func environment(t *testing.T) (url string) {
 	t.Helper()
 	for _, name := range []string{"HUB_PUBLIC_URL", "CF_TEAM_DOMAIN", "CF_AUDIENCE", "RESEND_API_KEY", "MAIL_FROM",
-		"PLANNER_URL", "PHOTO_DIR", "WALL_HOSTS", "COOKIE_DOMAIN", "INITIAL_ADMIN_PIN"} {
+		"MAIL_OUTBOX", "PLANNER_URL", "PHOTO_DIR", "WALL_HOSTS", "COOKIE_DOMAIN", "INITIAL_ADMIN_PIN"} {
 		t.Setenv(name, "")
 	}
 	dir := t.TempDir()
@@ -182,27 +184,39 @@ func freePort(t *testing.T) string {
 	return strconv.Itoa(free.Addr().(*net.TCPAddr).Port)
 }
 
-func TestStartSetsUpAFreshDatabase(t *testing.T) {
-	url := environment(t)
-	t.Setenv("INITIAL_ADMIN_PIN", "4711")
-	logged := captureLog(t)
+// started is `hub serve` as the environment says, once it answers at base. stop is the stop signal; ended is what serve
+// returned.
+func started(t *testing.T) (base string, client *http.Client, stop func(), ended <-chan error) {
+	t.Helper()
 	port := freePort(t)
-	ctx, stop := context.WithCancel(t.Context())
-	defer stop()
-	ended := make(chan error, 1)
-	go func() { ended <- serve(ctx, []string{"--port", port}) }()
+	ctx, stop := context.WithCancel(context.Background())
+	t.Cleanup(stop)
+	done := make(chan error, 1)
+	go func() { done <- serve(ctx, []string{"--port", port}) }()
 	// Each request on a connection of its own: one opened ahead and never used would hold the stop for 5 seconds
-	client := &http.Client{Transport: &http.Transport{DisableKeepAlives: true}}
-	var answer *http.Response
-	var err error
+	client = &http.Client{Transport: &http.Transport{DisableKeepAlives: true}}
+	base = "http://127.0.0.1:" + port
 	// The first parent's PIN is hashed at the real cost, which takes seconds under the race detector
 	for deadline := time.Now().Add(30 * time.Second); ; time.Sleep(5 * time.Millisecond) {
-		if answer, err = client.Get("http://127.0.0.1:" + port + "/health"); err == nil {
-			break
+		answer, err := client.Get(base + "/health")
+		if err == nil {
+			answer.Body.Close()
+			return base, client, stop, done
 		}
 		if time.Now().After(deadline) {
 			t.Fatal(err)
 		}
+	}
+}
+
+func TestStartSetsUpAFreshDatabase(t *testing.T) {
+	url := environment(t)
+	t.Setenv("INITIAL_ADMIN_PIN", "4711")
+	logged := captureLog(t)
+	base, client, stop, ended := started(t)
+	answer, err := client.Get(base + "/health")
+	if err != nil {
+		t.Fatal(err)
 	}
 	answer.Body.Close()
 	// Security review 2026-10-29: the signing key is made before the first request (no race between two of them)
@@ -213,7 +227,7 @@ func TestStartSetsUpAFreshDatabase(t *testing.T) {
 		t.Errorf("health: %s", answer.Status)
 	}
 	// The logins are checked with that key
-	answer, err = client.Get("http://127.0.0.1:" + port + "/api/keys")
+	answer, err = client.Get(base + "/api/keys")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -283,9 +297,9 @@ func (b blocked) wait() {
 	<-b.release
 }
 
-// running is the app on a fresh database, serving on an address of its own. stop is the stop signal; ended is what serve
-// returned.
-func running(t *testing.T, conn *sql.DB, handler http.Handler, grace time.Duration) (addr string, stop func(), ended <-chan error) {
+// running is the app with this handler and its mails, serving on an address of its own. stop is the stop signal; ended
+// is what serve returned.
+func running(t *testing.T, conn *sql.DB, mails *mailer.Mailer, handler http.Handler, grace time.Duration) (addr string, stop func(), ended <-chan error) {
 	t.Helper()
 	listener, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
@@ -294,7 +308,7 @@ func running(t *testing.T, conn *sql.DB, handler http.Handler, grace time.Durati
 	ctx, cancel := context.WithCancel(context.Background())
 	t.Cleanup(cancel)
 	done := make(chan error, 1)
-	a := &app{conn: conn, handler: handler}
+	a := &app{conn: conn, mails: mails, handler: handler}
 	go func() { done <- a.serve(ctx, listener, grace) }()
 	return listener.Addr().String(), cancel, done
 }
@@ -339,7 +353,7 @@ func TestARunningRequestGetsItsAnswerWhenTheAppStops(t *testing.T) {
 	}
 	hub := api.New(api.Deps{DB: conn})
 	request, release := newBlocked(t)
-	addr, stop, ended := running(t, conn, http.HandlerFunc(func(rw http.ResponseWriter, r *http.Request) {
+	addr, stop, ended := running(t, conn, mailer.New(config.Settings{}), http.HandlerFunc(func(rw http.ResponseWriter, r *http.Request) {
 		request.wait()
 		hub.ServeHTTP(rw, r)
 	}), 5*time.Second)
@@ -376,7 +390,7 @@ func TestWhatNeverEndsDoesNotHoldTheStop(t *testing.T) {
 	conn := opened(t, environment(t))
 	logged := captureLog(t)
 	entered, cutOff := make(chan struct{}), make(chan struct{})
-	addr, stop, ended := running(t, conn, http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
+	addr, stop, ended := running(t, conn, mailer.New(config.Settings{}), http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
 		close(entered)
 		<-r.Context().Done()
 		close(cutOff)
@@ -392,5 +406,198 @@ func TestWhatNeverEndsDoesNotHoldTheStop(t *testing.T) {
 	within(t, "the request's end", cutOff)
 	if !strings.Contains(logged.String(), "Requests") {
 		t.Errorf("logged %q, want a line about the requests", logged)
+	}
+}
+
+// post is a change as the hub's own pages send it; it returns the status and the body.
+func post(client *http.Client, url, body string) (string, error) {
+	r, err := http.NewRequest(http.MethodPost, url, strings.NewReader(body))
+	if err != nil {
+		return "", err
+	}
+	r.Header.Set("Content-Type", "application/json")
+	r.Header.Set("X-Requested-With", "hub")
+	answer, err := client.Do(r)
+	if err != nil {
+		return "", err
+	}
+	defer answer.Body.Close()
+	content, err := io.ReadAll(answer.Body)
+	return strconv.Itoa(answer.StatusCode) + " " + strings.TrimSpace(string(content)), err
+}
+
+// mailing is the app on a database with a parent who has an address, and mails that go to send.
+func mailing(t *testing.T, send func(mailer.Mail) error, grace time.Duration) (conn *sql.DB, stop func(), ended <-chan error) {
+	t.Helper()
+	conn = opened(t, environment(t))
+	if err := db.Setup(conn); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := conn.Exec(`INSERT INTO people (name, name_key, email, pin_hash, role, active, failed_logins, lockouts,
+		token_version, created_at) VALUES ('Admin', 'admin', 'admin@example.org', '', 'PARENT', 1, 0, 0, 0, '2026-01-01 00:00:00')`,
+	); err != nil {
+		t.Fatal(err)
+	}
+	settings := config.Settings{ResendAPIKey: "test", MailFrom: "hub@example.org", HubPublicURL: "https://home.local.example.ch"}
+	mails := mailer.New(settings)
+	mails.Send = send
+	addr, stop, ended := running(t, conn, mails, api.New(api.Deps{DB: conn, Settings: settings, Mailer: mails}), grace)
+	client := &http.Client{Transport: &http.Transport{DisableKeepAlives: true}}
+	if got, err := post(client, "http://"+addr+"/api/pin-reset", `{"name": "Admin"}`); err != nil || got != `200 {"ok":true}` {
+		t.Fatalf("%s, %v", got, err)
+	}
+	return conn, stop, ended
+}
+
+func TestAStopWaitsForTheMail(t *testing.T) {
+	sending, release := newBlocked(t)
+	sent := make(chan mailer.Mail, 1)
+	conn, stop, ended := mailing(t, func(mail mailer.Mail) error {
+		sending.wait()
+		sent <- mail
+		return nil
+	}, 5*time.Second)
+	within(t, "the mail", sending.entered)
+	stop()
+	select {
+	case err := <-ended:
+		t.Fatalf("ended before the mail was sent: %v", err)
+	case <-time.After(100 * time.Millisecond):
+	}
+	release()
+	wantEnded(t, conn, ended)
+	select {
+	case mail := <-sent:
+		if mail.To[0] != "admin@example.org" {
+			t.Errorf("a mail to %q", mail.To)
+		}
+	default:
+		t.Error("ended without the mail")
+	}
+}
+
+func TestAMailThatNeverGoesDoesNotHoldTheStop(t *testing.T) {
+	logged := captureLog(t)
+	sending, _ := newBlocked(t)
+	conn, stop, ended := mailing(t, func(mailer.Mail) error { sending.wait(); return nil }, 100*time.Millisecond)
+	within(t, "the mail", sending.entered)
+	stop()
+	wantEnded(t, conn, ended)
+	if text := logged.String(); !strings.Contains(text, "Mails were still waiting") || strings.Contains(text, "@") {
+		t.Errorf("logged %q, want a line about the mails", text)
+	}
+}
+
+// refusedAs checks that a command ended with these words and this exit code.
+func refusedAs(t *testing.T, err error, code int, says string) {
+	t.Helper()
+	if want := (refusal{code, says}); err != want {
+		t.Errorf("%v, want %v", err, want)
+	}
+}
+
+// The last resorts on the NAS: `docker exec` starts them beside the running server.
+func TestTheCommandsBesideARunningServer(t *testing.T) {
+	url := environment(t)
+	t.Setenv("INITIAL_ADMIN_PIN", "4711")
+	t.Setenv("HUB_PUBLIC_URL", "https://home.local.example.ch")
+	captureLog(t)
+	base, client, stop, ended := started(t)
+	tokenIn := func(text, title, page string) string {
+		t.Helper()
+		token, ok := strings.CutPrefix(text, title+"\nhttps://home.local.example.ch/"+page+"#token=")
+		if !ok || strings.Count(token, "\n") != 1 {
+			t.Fatalf("printed %q", text)
+		}
+		return strings.TrimSpace(token)
+	}
+	used := func(path, body string) {
+		t.Helper()
+		if got, err := post(client, base+path, body); err != nil || got != `200 {"ok":true}` {
+			t.Errorf("%s: %s, %v", path, got, err)
+		}
+	}
+
+	var out bytes.Buffer
+	if err := resetPIN([]string{" admin"}, &out); err != nil {
+		t.Fatal(err)
+	}
+	token := tokenIn(out.String(), "Reset link for Admin, valid for 30 minutes, at home only:", "reset-pin")
+	used("/api/pin-reset/confirm", `{"token": "`+token+`", "pin": "2468"}`)
+	if got, err := post(client, base+"/api/login", `{"name": "Admin", "pin": "2468"}`); err != nil || !strings.HasPrefix(got, "200") {
+		t.Errorf("login: %s, %v", got, err)
+	}
+
+	noAddress := "No active person named 'Admin' with an address waiting for confirmation"
+	refusedAs(t, confirmEmail([]string{"Admin"}, &out), 1, noAddress)
+	conn := opened(t, url)
+	if _, err := conn.Exec("UPDATE people SET email_pending = 'admin@example.org'"); err != nil {
+		t.Fatal(err)
+	}
+	out.Reset()
+	if err := confirmEmail([]string{"Admin"}, &out); err != nil {
+		t.Fatal(err)
+	}
+	token = tokenIn(out.String(),
+		"Confirmation link for Admin's new e-mail address, valid for 24 hours, at home only:", "confirm-email")
+	used("/api/email-confirm", `{"token": "`+token+`"}`)
+	var email string
+	if err := conn.QueryRow("SELECT email FROM people").Scan(&email); err != nil || email != "admin@example.org" {
+		t.Errorf("the address %q, %v", email, err)
+	}
+
+	// Without the hub's address
+	t.Setenv("HUB_PUBLIC_URL", "")
+	out.Reset()
+	if err := resetPIN([]string{"Admin"}, &out); err != nil || !strings.Contains(out.String(), "\n/reset-pin#token=") ||
+		!strings.HasSuffix(out.String(),
+			"\n(HUB_PUBLIC_URL is not set: open this path on the hub's address, e.g. https://home.local.<domain>)\n") {
+		t.Errorf("printed %q, %v", out.String(), err)
+	}
+
+	out.Reset()
+	refusedAs(t, resetPIN([]string{"Nobody"}, &out), 1, "No active person named 'Nobody'")
+	if _, err := conn.Exec("UPDATE people SET active = 0, email_pending = 'a@example.org'"); err != nil {
+		t.Fatal(err)
+	}
+	refusedAs(t, resetPIN([]string{"Admin"}, &out), 1, "No active person named 'Admin'")
+	refusedAs(t, confirmEmail([]string{"Admin"}, &out), 1, noAddress)
+	for _, args := range [][]string{nil, {"a", "b"}} {
+		refusedAs(t, resetPIN(args, &out), 2, "Usage: hub reset-pin <name>")
+		refusedAs(t, confirmEmail(args, &out), 2, "Usage: hub confirm-email <name>")
+	}
+	if out.Len() != 0 {
+		t.Errorf("printed %q", out.String())
+	}
+	stop()
+	if err := within(t, "the end", ended); err != nil {
+		t.Error(err)
+	}
+}
+
+// Privacy review 2026-11-07: an address confirmation holds the address it went to, which mustn't stay when no new link
+// is ever made.
+func TestStartDropsExpiredLinks(t *testing.T) {
+	url := environment(t)
+	captureLog(t)
+	conn := opened(t, url)
+	if err := db.Setup(conn); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := conn.Exec(`INSERT INTO people (name, name_key, pin_hash, role, active, failed_logins, lockouts, token_version,
+			created_at) VALUES ('Admin', 'admin', '', 'PARENT', 1, 0, 0, 0, '2026-01-01 00:00:00');
+		INSERT INTO email_confirms (person_id, email, token_hash, created_at, expires_at) VALUES
+			(1, 'old@example.org', 'a', '2020-01-01 00:00:00.000000', '2020-01-02 00:00:00.000000'),
+			(1, 'new@example.org', 'b', '2020-01-01 00:00:00.000000', '2999-01-02 00:00:00.000000')`); err != nil {
+		t.Fatal(err)
+	}
+	_, _, stop, ended := started(t)
+	stop()
+	if err := within(t, "the end", ended); err != nil {
+		t.Error(err)
+	}
+	var kept string
+	if err := conn.QueryRow("SELECT group_concat(email) FROM email_confirms").Scan(&kept); err != nil || kept != "new@example.org" {
+		t.Errorf("kept %q, %v", kept, err)
 	}
 }
