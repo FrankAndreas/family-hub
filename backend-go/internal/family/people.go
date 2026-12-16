@@ -317,6 +317,11 @@ func stillParent(ctx context.Context, tx *q.Queries, actor q.Person) error {
 	return nil
 }
 
+// CheckParent is stillParent for what other packages change for a parent, inside their transaction.
+func CheckParent(ctx context.Context, tx *q.Queries, actor q.Person) error {
+	return stillParent(ctx, tx, actor)
+}
+
 // changeable is the person as stored now, if this parent may change them.
 func changeable(ctx context.Context, tx *q.Queries, actor q.Person, id int64) (q.Person, error) {
 	if err := stillParent(ctx, tx, actor); err != nil {

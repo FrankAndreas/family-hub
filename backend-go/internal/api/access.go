@@ -17,6 +17,7 @@ type access string
 const (
 	open    access = "open"    // anybody, also from outside
 	atHome  access = "home"    // anybody at home
+	atWall  access = "wall"    // anybody at home, under the hub's own names (WALL_HOSTS)
 	person  access = "person"  // whoever is logged in
 	manager access = "manager" // whoever is logged in at home, with the manage cookie
 	parent  access = "parent"  // a parent, likewise
@@ -41,6 +42,8 @@ func register[I, O any](s *server, who access, op huma.Operation, handler func(c
 	case open, inApp, throughGate:
 	case atHome:
 		op.Middlewares = append(op.Middlewares, guards.RequireHome)
+	case atWall:
+		op.Middlewares = append(op.Middlewares, guards.RequireHome, s.requireWall)
 	case person:
 		op.Middlewares = append(op.Middlewares, guards.RequirePerson)
 	case manager:
