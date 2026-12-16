@@ -90,31 +90,23 @@ func (l *Links) Create(ctx context.Context, tx *q.Queries, k Kind, personID int6
 }
 
 // CreateLimited is Create, unless the person had MaxPerHour of this kind in the last hour (ok is false). Counting and
-// adding are one transaction, so requests at once can't pass the limit.
-func (l *Links) CreateLimited(ctx context.Context, k Kind, personID int64, email string) (url string, ok bool, err error) {
-	err = db.InTx(ctx, l.db, func(tx *q.Queries) error {
-		var recent int64
-		var err error
-		since := db.Time{Time: l.now().Add(-time.Hour)}
-		if k == EmailConfirm {
-			recent, err = tx.EmailConfirmsSince(ctx, q.EmailConfirmsSinceParams{PersonID: personID, CreatedAt: since})
-		} else {
-			recent, err = tx.PINResetsSince(ctx, q.PINResetsSinceParams{PersonID: personID, CreatedAt: since})
-		}
-		if err != nil {
-			return fmt.Errorf("counting links: %w", err)
-		}
-		if recent >= MaxPerHour {
-			return nil
-		}
-		ok = true
-		url, err = l.Create(ctx, tx, k, personID, email)
-		return err
-	})
-	if err != nil {
-		return "", false, err
+// adding share the caller's transaction, so requests at once can't pass the limit.
+func (l *Links) CreateLimited(ctx context.Context, tx *q.Queries, k Kind, personID int64, email string) (url string, ok bool, err error) {
+	var recent int64
+	since := db.Time{Time: l.now().Add(-time.Hour)}
+	if k == EmailConfirm {
+		recent, err = tx.EmailConfirmsSince(ctx, q.EmailConfirmsSinceParams{PersonID: personID, CreatedAt: since})
+	} else {
+		recent, err = tx.PINResetsSince(ctx, q.PINResetsSinceParams{PersonID: personID, CreatedAt: since})
 	}
-	return url, ok, nil
+	if err != nil {
+		return "", false, fmt.Errorf("counting links: %w", err)
+	}
+	if recent >= MaxPerHour {
+		return "", false, nil
+	}
+	url, err = l.Create(ctx, tx, k, personID, email)
+	return url, err == nil, err
 }
 
 // Claimed is whom a used link is for, and the address it confirms (EmailConfirm).

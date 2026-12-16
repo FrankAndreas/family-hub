@@ -70,32 +70,50 @@ func (f *People) setAddress(ctx context.Context, tx *q.Queries, p *q.Person, ema
 }
 
 // sendConfirmation mails a link to the person's waiting address, if mails are set up and the hourly limit allows.
-func (f *People) sendConfirmation(ctx context.Context, p q.Person) error {
-	if !f.mailer.Configured() || !p.EmailPending.Valid {
+func (f *People) sendConfirmation(ctx context.Context, id int64) error {
+	if !f.mailer.Configured() {
 		return nil
 	}
-	to := p.EmailPending.String
-	link, ok, err := f.links.CreateLimited(ctx, links.EmailConfirm, p.ID, to)
-	if err != nil || !ok {
+	var p q.Person
+	var link string
+	send := false
+	err := db.InTx(ctx, f.db, func(tx *q.Queries) (err error) {
+		// As stored now: the address may have changed again, or the person be gone
+		p, err = tx.PersonByID(ctx, id)
+		if errors.Is(err, sql.ErrNoRows) || err == nil && !p.EmailPending.Valid {
+			return nil
+		}
+		if err != nil {
+			return fmt.Errorf("reading a person: %w", err)
+		}
+		link, send, err = f.links.CreateLimited(ctx, tx, links.EmailConfirm, id, p.EmailPending.String)
+		return err
+	})
+	if err != nil || !send {
 		return err
 	}
 	text := confirmTexts[Language(p, f.settings)]
-	f.mailer.SendLink(to, text.subject, text.fill(p.Name, link), link, "Confirmation")
+	f.mailer.SendLink(p.EmailPending.String, text.subject, text.fill(p.Name, link), link, "Confirmation")
 	return nil
 }
 
 // ConfirmLink is a new link to confirm the waiting address of the active person with this name, for the NAS; false
 // without one.
 func (f *People) ConfirmLink(ctx context.Context, name string) (p q.Person, link string, ok bool, err error) {
-	p, ok, err = f.activeNamed(ctx, name)
-	if err != nil || !ok || !p.EmailPending.Valid {
-		return q.Person{}, "", false, err
-	}
-	err = db.InTx(ctx, f.db, func(tx *q.Queries) error {
+	err = db.InTx(ctx, f.db, func(tx *q.Queries) (err error) {
+		if p, ok, err = activeNamed(ctx, tx, name); err != nil || !ok {
+			return err
+		}
+		if ok = p.EmailPending.Valid; !ok {
+			return nil
+		}
 		link, err = f.links.Create(ctx, tx, links.EmailConfirm, p.ID, p.EmailPending.String)
 		return err
 	})
-	return p, link, err == nil, err
+	if err != nil || !ok {
+		return q.Person{}, "", false, err
+	}
+	return p, link, true, nil
 }
 
 // ConfirmAddress uses a confirmation link: the address it was mailed to becomes the person's.

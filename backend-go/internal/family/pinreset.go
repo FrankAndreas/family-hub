@@ -39,11 +39,21 @@ func (f *People) RequestReset(ctx context.Context, name string) error {
 	if !f.mailer.Configured() {
 		return nil
 	}
-	p, ok, err := f.activeNamed(ctx, name)
-	if err != nil || !ok || !p.Email.Valid {
+	var p q.Person
+	var link string
+	var ok bool
+	// The person and the link in one transaction: a change of the address ends the open links, and none may be made for
+	// the old one after that
+	err := db.InTx(ctx, f.db, func(tx *q.Queries) (err error) {
+		if p, ok, err = activeNamed(ctx, tx, name); err != nil || !ok {
+			return err
+		}
+		if ok = p.Email.Valid; !ok {
+			return nil
+		}
+		link, ok, err = f.links.CreateLimited(ctx, tx, links.PINReset, p.ID, "")
 		return err
-	}
-	link, ok, err := f.links.CreateLimited(ctx, links.PINReset, p.ID, "")
+	})
 	if err != nil || !ok {
 		return err
 	}
@@ -54,15 +64,17 @@ func (f *People) RequestReset(ctx context.Context, name string) error {
 
 // ResetLink is a new reset link for the active person with this name, for the NAS; false without one.
 func (f *People) ResetLink(ctx context.Context, name string) (p q.Person, link string, ok bool, err error) {
-	p, ok, err = f.activeNamed(ctx, name)
-	if err != nil || !ok {
-		return q.Person{}, "", false, err
-	}
-	err = db.InTx(ctx, f.db, func(tx *q.Queries) error {
+	err = db.InTx(ctx, f.db, func(tx *q.Queries) (err error) {
+		if p, ok, err = activeNamed(ctx, tx, name); err != nil || !ok {
+			return err
+		}
 		link, err = f.links.Create(ctx, tx, links.PINReset, p.ID, "")
 		return err
 	})
-	return p, link, err == nil, err
+	if err != nil || !ok {
+		return q.Person{}, "", false, err
+	}
+	return p, link, true, nil
 }
 
 // ConfirmReset sets the new PIN with a reset link: it ends the person's logins, lifts a lock and every other open link.
