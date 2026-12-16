@@ -296,8 +296,8 @@ logs never fill the disk. The update script's own log is `logs/update.log`.
 
 `scripts/nas-update.sh` backs up the database (above) and pulls the images. If there is a new one, or `compose.yaml`
 names another one, it keeps the old images as `:previous`, stops the backend, makes the backup once more (so it holds
-everything up to the stop), starts the new version and waits until the backend is healthy (`logs/update.log`). The hub
-is away for a few seconds to a minute.
+everything up to the stop), starts the new version and waits until the hub is healthy: the backend, and the frontend
+that leads to it (`logs/update.log`). The hub is away for a few seconds to a minute.
 
 **A broken update is undone at once.** The hub is the login of every family app, so a version that doesn't get
 healthy within 5 minutes is rolled back by the script: the previous images and the database from just before the
@@ -309,6 +309,12 @@ again.
 nobody can log in, but nothing writes to a database that may be wrong. It doesn't update again until you have put the
 backup back: [Rolling back an update by hand](#rolling-back-an-update-by-hand).
 
+**After a power cut during an update** the hub may be down. Once the NAS is up again, run the script by hand (or wait for
+the next night): `sudo /volume1/docker/family-hub/nas-update.sh`. It finds out how far the update had come
+(`db-backups/UPDATE-….txt`) and finishes it or undoes it. After undoing it ends with "FAILED: An update was cut off …
+rolled back to the previous version, which is healthy": the hub works then, and the next run tries the update again. If
+the hub was used with the new version in between, that database is kept for a week as `db-backups/undone-….sqlite.gz`.
+
 1. Copy `scripts/nas-update.sh` into `/volume1/docker/family-hub` and make it executable (or let
    `scripts/deploy-nas.sh` upload it):
    ```bash
@@ -319,7 +325,7 @@ backup back: [Rolling back an update by hand](#rolling-back-an-update-by-hand).
    minutes apart from the other apps, command `bash /volume1/docker/family-hub/nas-update.sh`. Under **Task
    Settings**, tick **Send run details by email** and **Send run details only when the script terminates abnormally**
    (needs **Control Panel → Notification → Email** set up): then a failed or rolled-back update, a failed backup or a
-   backend that isn't healthy sends you a mail.
+   hub that isn't healthy sends you a mail.
 
 To deploy right away from your computer:
 ```bash
@@ -330,7 +336,11 @@ scripts/deploy-nas.sh
 ### Rolling back an update by hand
 
 For a problem found later (the script already rolls back an update that doesn't get healthy), or when the script's own
-rollback failed. First **disable the scheduled task**, otherwise the next night installs the same version again. Then:
+rollback failed. First **disable the scheduled task**, otherwise the next night installs the same version again.
+
+**Which backup?** The one made with that update: `sudo grep -E "Database backup:|Updating:" logs/update.log` lists them,
+each update right after its backup. After a failed rollback the message names it. **Everything changed in the hub since then
+is lost**: new people, PINs, tiles. Backups are kept for 7 days, and the newest 5 for longer. Then:
 
 ```bash
 cd /volume1/docker/family-hub
@@ -338,6 +348,8 @@ cd /volume1/docker/family-hub
 sudo docker tag ghcr.io/frankandreas/family-hub/backend:previous ghcr.io/frankandreas/family-hub/backend:latest
 sudo docker tag ghcr.io/frankandreas/family-hub/frontend:previous ghcr.io/frankandreas/family-hub/frontend:latest
 sudo docker stop hub-backend
+# A copy of the database as it is now, in case the backup was the wrong one
+sudo cp -p data/hub.db data/hub.db.before-restore
 # The backup is unpacked next to the database and replaces it only if it is whole: after an
 # error from gunzip the database is as it was; take an older backup then. Files that a killed
 # container left beside the database go too: SQLite would apply them to the restored one.
@@ -347,13 +359,18 @@ sudo sh -c 'cp -p data/hub.db data/restored.db &&
     mv data/restored.db data/hub.db'
 sudo docker-compose up -d backend frontend
 sudo docker-compose restart frontend
-sudo rm -f db-backups/UNDO-FAILED.txt    # only there when the script's rollback failed
+# Only there when the script's rollback failed or was cut off
+sudo sh -c 'rm -f db-backups/UNDO-FAILED.txt db-backups/UPDATE-*.txt'
 ```
+
+Check that the hub works and the family is there; later delete the copy (it holds the PIN hashes):
+`sudo rm data/hub.db.before-restore`.
 
 If only one of the two was updated last, the other one's `:previous` is older or missing: leave out its line
 (`logs/update.log` says which images were kept). What was changed in the hub after the backup is lost.
 
-Re-enable the task once a fixed version is published.
+Re-enable the task once a fixed version is published. After a failed switch to the Go backend, first put the old image
+name back into `compose.yaml`: the task would install the Go backend again.
 
 ## Trying the Go backend
 
@@ -415,8 +432,8 @@ complete, backend healthy". The second command shows
 
 Leave the script alone until it has finished. If the Go backend doesn't get healthy within 5 minutes, the script puts
 Python and the database back by itself and ends with "rolled back to the previous version, which is healthy": the family
-can log in again, and nothing from before the switch is lost. Then change the name back, so it isn't tried again every
-night, and look into `logs/update.log`.
+can log in again, and nothing from before the switch is lost. Then change the name back before the next night, or the
+scheduled task tries it again; and look into `logs/update.log`.
 
 **5. Check it.** Any of these not working is a reason to go back:
 
