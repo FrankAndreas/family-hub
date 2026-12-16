@@ -78,6 +78,9 @@ func Fit(ctx context.Context, path string, o FitOptions) ([]byte, error) {
 	if err := o.check(); err != nil {
 		return nil, err
 	}
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
 	if _, err := os.Stat(path); err != nil {
 		return nil, err
 	}
