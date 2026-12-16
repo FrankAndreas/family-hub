@@ -148,12 +148,107 @@ func (q *Queries) AnyPeople(ctx context.Context) (bool, error) {
 	return exists, err
 }
 
+const endLogins = `-- name: EndLogins :exec
+UPDATE people SET token_version = token_version + 1 WHERE id = ?
+`
+
+// Every login of the person, on every device.
+func (q *Queries) EndLogins(ctx context.Context, id int64) error {
+	_, err := q.db.ExecContext(ctx, endLogins, id)
+	return err
+}
+
+const personByID = `-- name: PersonByID :one
+SELECT id, name, name_key, email, pin_hash, role, active, color, language, failed_logins, locked_until, lockouts, token_version, created_at, email_pending, theme FROM people WHERE id = ?
+`
+
+func (q *Queries) PersonByID(ctx context.Context, id int64) (Person, error) {
+	row := q.db.QueryRowContext(ctx, personByID, id)
+	var i Person
+	err := row.Scan(
+		&i.ID,
+		&i.Name,
+		&i.NameKey,
+		&i.Email,
+		&i.PinHash,
+		&i.Role,
+		&i.Active,
+		&i.Color,
+		&i.Language,
+		&i.FailedLogins,
+		&i.LockedUntil,
+		&i.Lockouts,
+		&i.TokenVersion,
+		&i.CreatedAt,
+		&i.EmailPending,
+		&i.Theme,
+	)
+	return i, err
+}
+
 const personByNameKey = `-- name: PersonByNameKey :one
 SELECT id, name, name_key, email, pin_hash, role, active, color, language, failed_logins, locked_until, lockouts, token_version, created_at, email_pending, theme FROM people WHERE name_key = ?
 `
 
 func (q *Queries) PersonByNameKey(ctx context.Context, nameKey string) (Person, error) {
 	row := q.db.QueryRowContext(ctx, personByNameKey, nameKey)
+	var i Person
+	err := row.Scan(
+		&i.ID,
+		&i.Name,
+		&i.NameKey,
+		&i.Email,
+		&i.PinHash,
+		&i.Role,
+		&i.Active,
+		&i.Color,
+		&i.Language,
+		&i.FailedLogins,
+		&i.LockedUntil,
+		&i.Lockouts,
+		&i.TokenVersion,
+		&i.CreatedAt,
+		&i.EmailPending,
+		&i.Theme,
+	)
+	return i, err
+}
+
+const setPIN = `-- name: SetPIN :exec
+UPDATE people SET pin_hash = ?, token_version = token_version + 1, failed_logins = 0, lockouts = 0, locked_until = NULL
+WHERE id = ?
+`
+
+type SetPINParams struct {
+	PinHash string
+	ID      int64
+}
+
+// Ends every login made with the old PIN and lifts a lock.
+func (q *Queries) SetPIN(ctx context.Context, arg SetPINParams) error {
+	_, err := q.db.ExecContext(ctx, setPIN, arg.PinHash, arg.ID)
+	return err
+}
+
+const setTries = `-- name: SetTries :one
+UPDATE people SET failed_logins = ?, lockouts = ?, locked_until = ? WHERE id = ? RETURNING id, name, name_key, email, pin_hash, role, active, color, language, failed_logins, locked_until, lockouts, token_version, created_at, email_pending, theme
+`
+
+type SetTriesParams struct {
+	FailedLogins int64
+	Lockouts     int64
+	LockedUntil  stored.NullTime
+	ID           int64
+}
+
+// What is counted against the person: wrong PINs and locks in a row.
+func (q *Queries) SetTries(ctx context.Context, arg SetTriesParams) (Person, error) {
+	row := q.db.QueryRowContext(ctx, setTries,
+		arg.FailedLogins,
+		arg.Lockouts,
+		arg.LockedUntil,
+		arg.ID,
+	)
 	var i Person
 	err := row.Scan(
 		&i.ID,

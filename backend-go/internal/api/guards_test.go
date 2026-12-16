@@ -186,6 +186,7 @@ var openRoutes = []string{
 	"GET /.well-known/jwks.json",
 	"GET /api/config",
 	"GET /api/keys",
+	"POST /api/logout",
 	"GET /health",
 }
 

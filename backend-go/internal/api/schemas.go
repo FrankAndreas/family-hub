@@ -4,9 +4,28 @@ import (
 	"database/sql"
 	"slices"
 
+	"github.com/danielgtaylor/huma/v2"
+
 	"github.com/frankandreas/family-hub/backend/internal/config"
 	"github.com/frankandreas/family-hub/backend/internal/db/q"
 )
+
+func init() {
+	// "PIN" is not "pin": to Huma's validation a key in other letters is an unknown one
+	huma.ValidateStrictCasing = true
+}
+
+// LoginIn is a name and PIN typed on the login screen.
+type LoginIn struct {
+	Name string `json:"name" minLength:"1" maxLength:"50"`
+	PIN  string `json:"pin" pattern:"^[0-9]{4}$"`
+}
+
+// OwnPINIn is a person's change of their own PIN.
+type OwnPINIn struct {
+	OldPIN string `json:"old_pin" pattern:"^[0-9]{4}$"`
+	PIN    string `json:"pin" pattern:"^[0-9]{4}$"`
+}
 
 // PersonPublic is a person on the login screen.
 type PersonPublic struct {

@@ -6,6 +6,7 @@ import (
 
 	"github.com/danielgtaylor/huma/v2"
 
+	"github.com/frankandreas/family-hub/backend/internal/apierr"
 	"github.com/frankandreas/family-hub/backend/internal/auth"
 	"github.com/frankandreas/family-hub/backend/internal/db/q"
 )
@@ -25,6 +26,24 @@ type publicPeopleOutput struct {
 type meOutput struct {
 	SetCookie []string `header:"Set-Cookie"`
 	Body      PersonOut
+}
+
+type loginInput struct{ Body LoginIn }
+
+type ownPINInput struct{ Body OwnPINIn }
+
+// okOutput is a change that is done, with the cookies it sets or clears.
+type okOutput struct {
+	SetCookie []string `header:"Set-Cookie"`
+	Body      struct {
+		OK bool `json:"ok"`
+	}
+}
+
+func done(header http.Header) *okOutput {
+	out := &okOutput{SetCookie: header["Set-Cookie"]}
+	out.Body.OK = true
+	return out
 }
 
 type jwksOutput struct {
@@ -58,6 +77,49 @@ func (s *server) registerLogin() {
 		return out, nil
 	})
 
+	register(s, atHome, huma.Operation{
+		OperationID: "login", Method: http.MethodPost, Path: "/api/login",
+	}, func(ctx context.Context, in *loginInput) (*meOutput, error) {
+		device, header := s.Auth.DeviceSecret(request(ctx)), http.Header{}
+		p, err := s.Pins.Authenticate(ctx, in.Body.Name, in.Body.PIN, device)
+		if err != nil {
+			return nil, err
+		}
+		if device, err = s.Pins.RememberDevice(ctx, p.ID, device); err != nil {
+			return nil, err
+		}
+		s.Auth.KeepDevice(header, device)
+		// With the version the person had when the PIN was found correct: a PIN changed since ends this login, too
+		if err := s.Auth.LogIn(header, p); err != nil {
+			return nil, err
+		}
+		return &meOutput{SetCookie: header["Set-Cookie"], Body: s.personOut(p)}, nil
+	})
+
+	// Ends this login, in the hub and in every app (they ask /api/session); other devices stay logged in
+	register(s, open, huma.Operation{
+		OperationID: "logout", Method: http.MethodPost, Path: "/api/logout",
+	}, func(ctx context.Context, _ *struct{}) (*okOutput, error) {
+		if err := s.Auth.EndLogin(ctx, auth.Cookie(request(ctx), auth.SessionCookie)); err != nil {
+			return nil, err
+		}
+		header := http.Header{}
+		s.Auth.ClearLogin(header)
+		return done(header), nil
+	})
+
+	// Ends every login of this person, on every device and in every app
+	register(s, person, huma.Operation{
+		OperationID: "logout-everywhere", Method: http.MethodPost, Path: "/api/logout-everywhere",
+	}, func(ctx context.Context, _ *struct{}) (*okOutput, error) {
+		if err := q.New(s.DB).EndLogins(ctx, viewer(ctx).ID); err != nil {
+			return nil, err
+		}
+		header := http.Header{}
+		s.Auth.ClearLogin(header)
+		return done(header), nil
+	})
+
 	// Who is logged in. The hub's page asks this whenever it opens, so here a login in use is renewed
 	register(s, person, huma.Operation{
 		OperationID: "me", Method: http.MethodGet, Path: "/api/me",
@@ -67,6 +129,26 @@ func (s *server) registerLogin() {
 		out := &meOutput{SetCookie: header["Set-Cookie"], Body: s.personOut(p)}
 		out.Body.AtHome = !auth.Outside(r)
 		return out, nil
+	})
+
+	register(s, manager, huma.Operation{
+		OperationID: "set-own-pin", Method: http.MethodPut, Path: "/api/me/pin",
+	}, func(ctx context.Context, in *ownPINInput) (*okOutput, error) {
+		wrong := apierr.New(http.StatusUnauthorized, "wrong_pin", nil)
+		// Counts toward the lock like a login, from any browser: a session alone doesn't let anyone try PINs
+		p, err := s.Pins.Check(ctx, viewer(ctx).ID, in.Body.OldPIN, "", wrong)
+		if err != nil {
+			return nil, err
+		}
+		if p, err = s.Pins.Change(ctx, p, in.Body.PIN, wrong); err != nil {
+			return nil, err
+		}
+		// Other devices are logged out; this one stays
+		header := http.Header{}
+		if err := s.Auth.LogIn(header, p); err != nil {
+			return nil, err
+		}
+		return done(header), nil
 	})
 }
 

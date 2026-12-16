@@ -23,6 +23,7 @@ import (
 	"github.com/frankandreas/family-hub/backend/internal/db"
 	"github.com/frankandreas/family-hub/backend/internal/family"
 	"github.com/frankandreas/family-hub/backend/internal/keys"
+	"github.com/frankandreas/family-hub/backend/internal/pins"
 )
 
 func main() {
@@ -81,7 +82,7 @@ func serve(ctx context.Context, args []string) error {
 	if err := db.Setup(conn); err != nil {
 		return err
 	}
-	pin, created, err := family.SeedAdmin(ctx, conn, settings.InitialAdminPIN, pinCost)
+	pin, created, err := family.SeedAdmin(ctx, conn, settings.InitialAdminPIN, pins.Cost)
 	if err != nil {
 		return err
 	}
@@ -93,9 +94,6 @@ func serve(ctx context.Context, args []string) error {
 	a := &app{conn: conn, handler: api.New(api.Deps{DB: conn, Settings: settings, Key: key})}
 	return a.serve(ctx, listener, stopWithin)
 }
-
-// pinCost is bcrypt's cost for the PINs, as in the Python backend.
-const pinCost = 12
 
 // stopWithin is how long stopping may take in all: Docker kills the app 10 seconds after the stop signal.
 const stopWithin = 8 * time.Second

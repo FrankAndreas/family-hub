@@ -37,10 +37,11 @@ import (
 	"github.com/frankandreas/family-hub/backend/internal/pytext"
 )
 
-// The parent every test starts with.
+// The parent every test starts with, and the PIN of everybody added without one.
 const (
-	Admin    = "Admin"
-	AdminPIN = "1234"
+	Admin     = "Admin"
+	AdminPIN  = "1234"
+	PersonPIN = "5678"
 )
 
 // pinCost is bcrypt's lowest: the real one makes every PIN in a test take a quarter of a second.
@@ -82,6 +83,7 @@ type World struct {
 	Settings config.Settings
 	Key      *keys.Key
 	Auth     *auth.Auth
+	Pins     *pins.Pins
 	Handler  http.Handler
 
 	t    *testing.T
@@ -132,7 +134,10 @@ func New(t *testing.T, env map[string]string) *World {
 	}
 	w.Auth = auth.New(w.DB, w.Key, settings, w.Now)
 	w.Auth.Cloudflare.Fetch = w.cloudflareKeys
-	w.Handler = api.New(api.Deps{DB: w.DB, Settings: settings, Key: w.Key, Auth: w.Auth, Now: w.Now})
+	w.Pins = pins.New(w.DB, w.Now, pinCost)
+	w.Handler = api.New(api.Deps{
+		DB: w.DB, Settings: settings, Key: w.Key, Auth: w.Auth, Pins: w.Pins, Now: w.Now,
+	})
 	w.browser = w.Device()
 	return w
 }
@@ -177,7 +182,7 @@ func (b *lockedBuffer) String() string {
 // Person is somebody to add. Without more than a name: an active child.
 type Person struct {
 	Name, Email, Color string
-	// PIN is 5678 when empty.
+	// PIN is PersonPIN when empty.
 	PIN      string
 	Parent   bool
 	Inactive bool
@@ -187,7 +192,7 @@ type Person struct {
 func (w *World) AddPerson(p Person) q.Person {
 	w.t.Helper()
 	if p.PIN == "" {
-		p.PIN = "5678"
+		p.PIN = PersonPIN
 	}
 	hash, err := pins.HashPIN(p.PIN, pinCost)
 	if err != nil {
@@ -339,17 +344,25 @@ func (w *World) Device() *Device {
 	return &Device{w: w, jar: jar}
 }
 
-// Login logs the person in on this device.
-func (d *Device) Login(name string) {
+// Login logs the person in on this device, with their first PIN unless another is given.
+func (d *Device) Login(name string, pin ...string) *Response {
 	d.w.t.Helper()
-	person := d.w.Person(name)
-	// Straight from the key, until there is a route for it
-	session, manage, err := auth.NewTokens(d.w.Key, d.w.Now).Issue(person.ID, person.TokenVersion, "")
-	if err != nil {
-		d.w.t.Fatal(err)
+	if len(pin) == 0 {
+		if pin = []string{PersonPIN}; name == Admin {
+			pin = []string{AdminPIN}
+		}
 	}
-	d.SetCookie(auth.SessionCookie, session)
-	d.SetCookie(auth.ManageCookie, manage)
+	answer := d.TryLogin(name, pin[0])
+	if answer.Status != http.StatusOK {
+		d.w.t.Fatalf("%s can't log in: %d %s", name, answer.Status, answer.Body)
+	}
+	return answer
+}
+
+// TryLogin is the hub's answer to this name and PIN.
+func (d *Device) TryLogin(name, pin string) *Response {
+	d.w.t.Helper()
+	return d.Call(http.MethodPost, "/api/login", map[string]string{"name": name, "pin": pin})
 }
 
 // Cookie is the value of the browser's cookie, "" without one.
@@ -470,4 +483,14 @@ func (r *Response) Cookies() map[string]*http.Cookie {
 		found[cookie.Name] = cookie
 	}
 	return found
+}
+
+// SetCookie is the answer's header that sets this cookie, "" without one.
+func (r *Response) SetCookie(name string) string {
+	for _, header := range r.Header["Set-Cookie"] {
+		if strings.HasPrefix(header, name+"=") {
+			return header
+		}
+	}
+	return ""
 }
