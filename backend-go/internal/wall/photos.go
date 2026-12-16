@@ -62,6 +62,9 @@ type Photos struct {
 	scanned time.Time
 	// failed are the photos that can't be read, by their cache key: a replaced file has a new one and is tried again.
 	failed map[string]bool
+	// troubled are the photos whose scaling failed for any other reason, by their cache key: each is logged once until it
+	// succeeds, and tried again at every request.
+	troubled map[string]bool
 	// cacheBroken: the cache takes no files, which is logged once until it does again.
 	cacheBroken bool
 }
@@ -75,7 +78,8 @@ func NewPhotos(photoDir, dataDir string) *Photos {
 		Fit: func(ctx context.Context, path string) ([]byte, error) { return pictures.Fit(ctx, path, onTheScreen) },
 
 		Clock: time.Now, folder: photoDir, cache: filepath.Join(dataDir, "photo-cache"),
-		scanning: make(chan struct{}, 1), scaling: make(chan struct{}, 1), failed: map[string]bool{},
+		scanning: make(chan struct{}, 1), scaling: make(chan struct{}, 1),
+		failed: map[string]bool{}, troubled: map[string]bool{},
 	}
 }
 
@@ -145,17 +149,15 @@ func (p *Photos) scale(ctx context.Context, source, target, key, relative string
 	defer os.Remove(partial.Name()) // of a failed write; a finished one has its new name
 	defer partial.Close()           // likewise
 	content, err := p.Fit(ctx, source)
-	var file *fs.PathError
 	switch {
 	case errors.Is(err, context.Canceled), errors.Is(err, context.DeadlineExceeded):
 		return false // the request's end, not the photo's fault
-	case errors.As(err, &file):
+	case errors.Is(err, fs.ErrNotExist):
 		return false // moved away just now
 	case err != nil:
-		p.mu.Lock()
-		p.failed[key] = true
-		p.mu.Unlock()
-		slog.Warn("Photo can't be shown", "photo", relative, "error", kind(err))
+		if p.firstTrouble(key, errors.Is(err, pictures.ErrUnreadable)) {
+			slog.Warn("Photo can't be shown", "photo", relative, "error", kind(err))
+		}
 		return false
 	}
 	if err := finish(partial, content, target); err != nil {
@@ -165,7 +167,22 @@ func (p *Photos) scale(ctx context.Context, source, target, key, relative string
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	p.cacheBroken = false
+	delete(p.troubled, key)
 	return true
+}
+
+// firstTrouble notes that the photo wasn't scaled, for good if it is a bad one, and tells whether that is news.
+func (p *Photos) firstTrouble(key string, bad bool) bool {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if bad {
+		p.failed[key] = true
+		delete(p.troubled, key)
+		return true
+	}
+	known := p.troubled[key]
+	p.troubled[key] = true
+	return !known
 }
 
 // create makes the file, and its folder if needed. One left behind when the hub was killed is used again.
@@ -218,7 +235,8 @@ func inCache(target string) bool {
 	return true
 }
 
-// prune removes the photos served longest ago until the cache has at most limit bytes.
+// prune removes the photos served longest ago until the cache has at most limit bytes, and unfinished files (*.tmp) that a
+// killed hub left, Go's or Python's. It runs while its caller holds the scaling slot, so none of them is being written.
 func prune(cache string, limit int64) {
 	entries, err := os.ReadDir(cache)
 	if err != nil {
@@ -227,7 +245,12 @@ func prune(cache string, limit int64) {
 	var files []fs.FileInfo
 	var total int64
 	for _, entry := range entries {
-		if filepath.Ext(entry.Name()) != ".jpg" {
+		switch filepath.Ext(entry.Name()) {
+		case ".tmp":
+			_ = os.Remove(filepath.Join(cache, entry.Name()))
+			continue
+		case ".jpg":
+		default:
 			continue
 		}
 		if info, err := entry.Info(); err == nil {

@@ -3,11 +3,13 @@ package wall_test
 import (
 	"bytes"
 	"context"
+	"errors"
 	"fmt"
 	"image"
 	"image/color"
 	"image/jpeg"
 	"image/png"
+	"math/rand/v2"
 	"os"
 	"path/filepath"
 	"slices"
@@ -15,6 +17,8 @@ import (
 	"syscall"
 	"testing"
 	"time"
+
+	"github.com/frankandreas/family-hub/go/pictures"
 
 	"github.com/frankandreas/family-hub/backend/internal/apitest"
 	"github.com/frankandreas/family-hub/backend/internal/wall"
@@ -378,6 +382,72 @@ func TestBrokenPhotoNotDecodedAgain(t *testing.T) {
 	}
 }
 
+// Only a photo that can't be read is bad for good: after any other trouble (libvips, the disk) it is tried again.
+func TestAPhotoIsTriedAgainAfterAnyOtherTrouble(t *testing.T) {
+	f := newFrame(t)
+	f.photo("sub/a.jpg")
+	id := f.onlyID()
+	fit := f.Photos.Fit
+	for _, trouble := range []error{
+		errors.New("no memory for now"), &os.PathError{Op: "open", Path: f.folder + "/sub/a.jpg", Err: syscall.EACCES},
+	} {
+		before := f.Logs()
+		f.Photos.Fit = func(context.Context, string) ([]byte, error) { return nil, trouble }
+		for range 3 {
+			f.show(id).Want(404, "photo_not_found")
+		}
+		logged := strings.TrimPrefix(f.Logs(), before)
+		if strings.Count(logged, "can't be shown") != 1 || !strings.Contains(logged, "sub/a.jpg") || strings.Contains(logged, f.folder) {
+			t.Errorf("%v: logged %q, want its path in the folder, once", trouble, logged)
+		}
+		f.Photos.Fit = fit
+		f.show(id).Want(200, "")
+		if err := os.RemoveAll(f.cacheDir()); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// A wrapped "can't be read" is one, too
+	f.Photos.Fit = func(context.Context, string) ([]byte, error) {
+		return nil, fmt.Errorf("a.jpg: %w", pictures.ErrUnreadable)
+	}
+	f.show(id).Want(404, "photo_not_found")
+	f.Photos.Fit = fit
+	f.show(id).Want(404, "photo_not_found")
+}
+
+// A photo moved away just as it was opened is nothing to log.
+func TestAPhotoGoneWhileOpenedIsNotLogged(t *testing.T) {
+	f := newFrame(t)
+	f.photo("a.jpg")
+	id := f.onlyID()
+	f.Photos.Fit = func(context.Context, string) ([]byte, error) {
+		return nil, &os.PathError{Op: "open", Path: "a.jpg", Err: syscall.ENOENT}
+	}
+	f.show(id).Want(404, "photo_not_found")
+	if strings.Contains(f.Logs(), "can't be shown") {
+		t.Errorf("logged %q", f.Logs())
+	}
+}
+
+// What a killed hub left behind, this one's and Python's, goes with the next photo that is scaled.
+func TestLeftoversGoFromTheCache(t *testing.T) {
+	f := newFrame(t)
+	f.photo("a.jpg")
+	if err := os.MkdirAll(f.cacheDir(), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"0f.jpg.tmp", "0f.7.139872.tmp", "kept.txt"} {
+		if err := os.WriteFile(filepath.Join(f.cacheDir(), name), []byte("half a photo"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	f.show(f.onlyID()).Want(200, "")
+	names := f.cached()
+	if len(names) != 2 || !slices.Contains(names, "kept.txt") || slices.ContainsFunc(names, func(n string) bool { return strings.HasSuffix(n, ".tmp") }) {
+		t.Errorf("in the cache: %q, want the photo and kept.txt", names)
+	}
+}
+
 // A broken file that is replaced (new size and time) is tried again.
 func TestFixedPhotoShownAgain(t *testing.T) {
 	f := newFrame(t)
@@ -640,16 +710,27 @@ func TestAReadOnlyDiskIsNotThePhotosFault(t *testing.T) {
 	f.show(ids[1]).Want(200, "")
 }
 
-// A disk that is full in the middle of a file: nothing of it stays. The limit on a file's size plays the full disk.
+// A disk that is full in the middle of a file: nothing of it stays. The limit on a file's size plays the full disk. It
+// also holds for the log of "go test" itself, so it must be far above that one's size: noise makes a photo larger still.
 func TestAFullDiskIsNotThePhotosFault(t *testing.T) {
+	const limit = 1 << 20
 	f := newFrame(t)
-	f.photo("a.jpg")
+	noise := image.NewRGBA(image.Rect(0, 0, 1920, 1440))
+	random := rand.New(rand.NewPCG(1, 2))
+	for i := range noise.Pix {
+		noise.Pix[i] = uint8(random.Uint32()) | uint8(i%4/3*255) // every fourth is the opacity: full
+	}
+	var content bytes.Buffer
+	if err := jpeg.Encode(&content, noise, nil); err != nil {
+		t.Fatal(err)
+	}
+	f.file("a.jpg", content.Bytes())
 	id := f.onlyID()
 	var before syscall.Rlimit
 	if err := syscall.Getrlimit(syscall.RLIMIT_FSIZE, &before); err != nil {
 		t.Fatal(err)
 	}
-	if err := syscall.Setrlimit(syscall.RLIMIT_FSIZE, &syscall.Rlimit{Cur: 100, Max: before.Max}); err != nil {
+	if err := syscall.Setrlimit(syscall.RLIMIT_FSIZE, &syscall.Rlimit{Cur: limit, Max: before.Max}); err != nil {
 		t.Fatal(err)
 	}
 	got := f.show(id)
@@ -663,5 +744,7 @@ func TestAFullDiskIsNotThePhotosFault(t *testing.T) {
 	if logged := f.Logs(); !strings.Contains(logged, "file too large") || strings.Contains(logged, "can't be shown") {
 		t.Errorf("logged %q, want the disk's fault", logged)
 	}
-	f.show(id).Want(200, "")
+	if got := f.show(id); got.Status != 200 || len(got.Body) < limit+limit/4 {
+		t.Errorf("%d with %d bytes, want the photo, larger than the limit", got.Status, len(got.Body))
+	}
 }
