@@ -90,6 +90,38 @@ func TestBodiesThatDontDoAreStillRefused(t *testing.T) {
 	}
 }
 
+// What isn't said to be JSON isn't taken for it, also when it would do: as in Python, where a browser's form (text/plain
+// needs no preflight) must not pass for one. Nor is JSON that isn't UTF-8: Go would put other characters in its place.
+func TestOnlyJSONIsTakenForJSON(t *testing.T) {
+	w := apitest.New(t, nil)
+	w.Login(apitest.Admin)
+	post := func(contentType, body string) *httptest.ResponseRecorder {
+		r := httptest.NewRequest("POST", "/api/tiles", strings.NewReader(body))
+		r.Header.Set(auth.AppHeader, auth.AppHeaderValue)
+		r.Header.Set("Cookie", "hub_session="+w.Cookie("hub_session")+"; hub_manage="+w.Cookie("hub_manage"))
+		if contentType != "" {
+			r.Header.Set("Content-Type", contentType)
+		}
+		rec := httptest.NewRecorder()
+		w.Handler.ServeHTTP(rec, r)
+		return rec
+	}
+	const tile = `{"name": "Chat", "local_url": "https://chat.local.example.org"}`
+	for contentType, status := range map[string]int{
+		"application/json": 201, "application/json; charset=utf-8": 201, "Application/JSON": 201, "application/vnd.hub+json": 201,
+		"": 422, "text/plain": 422, "text/json": 422, "application/x-www-form-urlencoded": 422, "application/jsonp": 422, "json": 422,
+	} {
+		if rec := post(contentType, tile); rec.Code != status {
+			t.Errorf("%q: %d %s, want %d", contentType, rec.Code, rec.Body, status)
+		}
+	}
+	if rec := post("application/json", strings.Replace(tile, "Chat", "Ch\xfct", 1)); rec.Code != 422 {
+		t.Errorf("not UTF-8: %d %s, want 422", rec.Code, rec.Body)
+	}
+	// Who may not send it at all hears that first
+	w.Device().Call("POST", "/api/tiles", tile, apitest.Headers{"Content-Type": "text/plain"}).Want(401, "not_logged_in")
+}
+
 type brokenOff struct{}
 
 func (brokenOff) Read([]byte) (int, error) { return 0, errors.New("connection lost") }
