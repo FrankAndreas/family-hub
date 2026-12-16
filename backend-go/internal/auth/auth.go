@@ -161,14 +161,20 @@ func (a *Auth) reissue(r *http.Request, w http.Header, p q.Person, login Claims)
 
 func setCookie(w http.Header, c *http.Cookie) { w.Add("Set-Cookie", c.String()) }
 
-// EndLogin is "Log out": this session token is no login any more, here or in any app. Ended logins whose tokens have
-// run out by now are dropped.
+// endedFor is how long an ended login is remembered. Renewed copies of it run out later than the token that was shown at
+// the logout (which the Python backend went by), but none later than TokenLifetime from then; the hour is for a renewal
+// that was running at that moment.
+const endedFor = TokenLifetime + time.Hour
+
+// EndLogin is "Log out": the login of this session token is none any more, with every copy of it, here or in any app.
+// Ended logins of which no copy can count any more are dropped.
 func (a *Auth) EndLogin(ctx context.Context, token string) error {
 	claims, ok := a.tokens.Claims(token, TypeSession)
+	now := a.now()
 	return db.InTx(ctx, a.db, func(tx *q.Queries) error {
-		if err := tx.DropEndedLogins(ctx, db.Time{Time: a.now()}); err != nil || !ok {
+		if err := tx.DropEndedLogins(ctx, db.Time{Time: now}); err != nil || !ok {
 			return err
 		}
-		return tx.EndLogin(ctx, q.EndLoginParams{Jti: claims.JTI, ExpiresAt: db.Time{Time: claims.Expires}})
+		return tx.EndLogin(ctx, q.EndLoginParams{Jti: claims.JTI, ExpiresAt: db.Time{Time: now.Add(endedFor)}})
 	})
 }

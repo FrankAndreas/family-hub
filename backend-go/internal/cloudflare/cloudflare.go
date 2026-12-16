@@ -13,6 +13,7 @@ import (
 	"io"
 	"log/slog"
 	"math/big"
+	"net"
 	"net/http"
 	"strings"
 	"sync"
@@ -121,7 +122,7 @@ func (c *Client) key(ctx context.Context, kid string) *rsa.PublicKey {
 	keys, err := c.load(fetching)
 	if err != nil {
 		// Then nobody gets in until the next try
-		slog.Warn("Cloudflare Access keys not readable", "error", err)
+		slog.Warn("Cloudflare Access keys not readable", "error", kind(err))
 	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -193,7 +194,28 @@ func fetch(ctx context.Context, url string) ([]byte, error) {
 	}
 	defer answer.Body.Close()
 	if answer.StatusCode != http.StatusOK {
-		return nil, fmt.Errorf("answered %s", answer.Status)
+		return nil, statusError(answer.StatusCode)
 	}
 	return io.ReadAll(io.LimitReader(answer.Body, maxAnswer))
+}
+
+// statusError is an answer that is no success.
+type statusError int
+
+func (e statusError) Error() string { return fmt.Sprintf("status %d", int(e)) }
+
+// kind says what went wrong without the error's text, which has addresses in it.
+func kind(err error) string {
+	var status statusError
+	var slow net.Error
+	switch {
+	case errors.As(err, &status):
+		return status.Error()
+	case errors.As(err, &slow) && slow.Timeout():
+		return "timeout"
+	}
+	for inner := errors.Unwrap(err); inner != nil; inner = errors.Unwrap(err) {
+		err = inner
+	}
+	return fmt.Sprintf("%T", err)
 }

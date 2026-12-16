@@ -5,8 +5,10 @@ import (
 	"crypto/x509"
 	"encoding/pem"
 	"errors"
+	"net"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"reflect"
 	"strings"
 	"sync"
@@ -337,5 +339,51 @@ func TestFetchingTheKeys(t *testing.T) {
 	status = http.StatusBadGateway
 	if got, err := c.Fetch(t.Context(), server.URL); err == nil {
 		t.Errorf("502: %q, want an error", got)
+	}
+}
+
+// Why the keys can't be read, without the address asked or any other: as the Python backend logs it.
+func TestAFailedFetchLogsOnlyItsKind(t *testing.T) {
+	const address = "https://family.cloudflareaccess.com/cdn-cgi/access/certs"
+	refused := &url.Error{Op: "Get", URL: address, Err: &net.OpError{
+		Op: "dial", Net: "tcp", Addr: &net.TCPAddr{IP: net.IPv4(203, 0, 113, 9), Port: 443}, Err: errors.New("refused by 203.0.113.9"),
+	}}
+	unknown := &url.Error{Op: "Get", URL: address, Err: &net.DNSError{Err: "no such host", Name: apitest.CFTeam, Server: "203.0.113.9"}}
+	slow := &url.Error{Op: "Get", URL: address, Err: context.DeadlineExceeded}
+	for _, c := range []struct {
+		answer string
+		err    error
+		kind   string
+	}{
+		{"", refused, "*errors.errorString"},
+		{"", unknown, "*net.DNSError"},
+		{"", slow, "timeout"},
+		{"<html>203.0.113.9", nil, "*json.SyntaxError"},
+	} {
+		w := outside(t)
+		w.Auth.Cloudflare.Fetch = func(context.Context, string) ([]byte, error) { return []byte(c.answer), c.err }
+		w.Get("/api/me", apitest.Outside(w.CloudflareToken("mama@example.ch"))).Want(401, "not_logged_in")
+		logged := w.Logs()
+		if !strings.Contains(logged, "Cloudflare Access keys not readable") || !strings.Contains(logged, c.kind) {
+			t.Errorf("logged %q, want %s", logged, c.kind)
+		}
+		for _, private := range []string{"203.0.113.9", apitest.CFTeam, "https:"} {
+			if strings.Contains(logged, private) {
+				t.Errorf("%s is in the log: %s", private, logged)
+			}
+		}
+	}
+}
+
+func TestAnAnswerThatIsNoSuccessLogsItsStatus(t *testing.T) {
+	server := httptest.NewServer(http.NotFoundHandler())
+	defer server.Close()
+	w := outside(t)
+	w.Auth.Cloudflare.Fetch = func(ctx context.Context, _ string) ([]byte, error) {
+		return cloudflare.New(apitest.CFTeam, nil, time.Now).Fetch(ctx, server.URL)
+	}
+	w.Get("/api/me", apitest.Outside(w.CloudflareToken("mama@example.ch"))).Want(401, "not_logged_in")
+	if logged := w.Logs(); !strings.Contains(logged, "status 404") || strings.Contains(logged, server.URL) {
+		t.Errorf("logged %q, want status 404 alone", logged)
 	}
 }

@@ -2,6 +2,7 @@ package auth_test
 
 import (
 	"net/http"
+	"slices"
 	"testing"
 	"time"
 
@@ -69,25 +70,123 @@ func TestLogOutEndsThisLoginOnly(t *testing.T) {
 	}
 }
 
-// An ended login is kept until its token runs out: not shorter, or it would count again.
-func TestEndedLoginsAreKeptUntilTheyExpire(t *testing.T) {
+const day = 24 * time.Hour
+
+func endLogin(t *testing.T, w *apitest.World, token string) {
+	t.Helper()
+	if err := w.Auth.EndLogin(t.Context(), token); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// renewedLogin logs in at noon and renews the login on day 2, when the hub's clock stays.
+func renewedLogin(t *testing.T, w *apitest.World) (old, renewed string) {
+	t.Helper()
+	w.SetNow(noon)
+	w.Login(apitest.Admin)
+	old = w.Cookie(auth.SessionCookie)
+	w.SetNow(noon.Add(2 * day))
+	w.Get("/api/me").Want(200, "")
+	if renewed = w.Cookie(auth.SessionCookie); renewed == old {
+		t.Fatal("not renewed")
+	}
+	return old, renewed
+}
+
+// wantEndedForGood lets the time pass until the renewed copy, which runs out on day 32, has done so. All the while
+// others log out, which cleans up.
+func wantEndedForGood(t *testing.T, w *apitest.World, renewed string) {
+	t.Helper()
+	for _, after := range []time.Duration{3 * day, 30*day + time.Second, 31 * day, 32*day - time.Second, 32 * day} {
+		w.SetNow(noon.Add(after))
+		other := w.Device()
+		other.Login(apitest.Admin)
+		endLogin(t, w, other.Cookie(auth.SessionCookie))
+		wantLogin(t, w, "the renewed copy after "+after.String(), renewed, false)
+	}
+}
+
+// A browser may log out with an older copy of its login: the renewed ones run out later, and must stay ended until then.
+func TestLogOutWithAnOlderCopyEndsTheRenewedOneForGood(t *testing.T) {
+	w := apitest.New(t, nil)
+	old, renewed := renewedLogin(t, w)
+	endLogin(t, w, old)
+	wantEndedForGood(t, w, renewed)
+}
+
+func TestLoggingOutTwiceEndsTheRenewedCopyForGood(t *testing.T) {
+	for name, newerFirst := range map[string]bool{"the older copy first": false, "the newer copy first": true} {
+		t.Run(name, func(t *testing.T) {
+			w := apitest.New(t, nil)
+			first, second := renewedLogin(t, w)
+			renewed := second
+			if newerFirst {
+				first, second = second, first
+			}
+			endLogin(t, w, first)
+			endLogin(t, w, second)
+			wantEndedForGood(t, w, renewed)
+		})
+	}
+}
+
+// The Python backend kept an ended login only as long as the copy it was ended with.
+func TestASecondLogOutExtendsPythonsRow(t *testing.T) {
+	w := apitest.New(t, nil)
+	_, renewed := renewedLogin(t, w)
+	login, _ := auth.NewTokens(w.Key, w.Now).Claims(renewed, auth.TypeSession)
+	w.Exec("INSERT INTO ended_logins (jti, expires_at) VALUES (?, '2027-01-15 12:00:00.000000')", login.JTI)
+	endLogin(t, w, renewed)
+	wantEndedForGood(t, w, renewed)
+}
+
+func endedUntil(t *testing.T, w *apitest.World) (found []string) {
+	t.Helper()
+	rows, err := w.DB.Query("SELECT CAST(expires_at AS TEXT) FROM ended_logins")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var until string
+		if err := rows.Scan(&until); err != nil {
+			t.Fatal(err)
+		}
+		found = append(found, until)
+	}
+	if err := rows.Err(); err != nil {
+		t.Fatal(err)
+	}
+	return found
+}
+
+func TestALaterExpiryIsKept(t *testing.T) {
+	w := apitest.New(t, nil)
+	_, renewed := renewedLogin(t, w)
+	login, _ := auth.NewTokens(w.Key, w.Now).Claims(renewed, auth.TypeSession)
+	const later = "2027-06-01 12:00:00.000000"
+	w.Exec("INSERT INTO ended_logins (jti, expires_at) VALUES (?, ?)", login.JTI, later)
+	endLogin(t, w, renewed)
+	if got := endedUntil(t, w); !slices.Equal(got, []string{later}) {
+		t.Errorf("ended until %q, want %q", got, later)
+	}
+}
+
+// An ended login is kept as long as a copy of it can count: a token's lifetime from the logout, and an hour for a
+// renewal that was running then. After that it is cleaned up.
+func TestEndedLoginsAreKeptUntilEveryCopyHasExpired(t *testing.T) {
 	w := apitest.New(t, nil)
 	w.SetNow(noon)
 	w.Login(apitest.Admin)
-	if err := w.Auth.EndLogin(t.Context(), w.Cookie(auth.SessionCookie)); err != nil {
-		t.Fatal(err)
-	}
+	endLogin(t, w, w.Cookie(auth.SessionCookie))
 	for _, c := range []struct {
 		after time.Duration
 		rows  int
-	}{{auth.TokenLifetime, 1}, {auth.TokenLifetime + time.Second, 0}} {
+	}{{auth.TokenLifetime + time.Hour, 1}, {auth.TokenLifetime + time.Hour + time.Second, 0}} {
 		w.SetNow(noon.Add(c.after))
-		if err := w.Auth.EndLogin(t.Context(), ""); err != nil {
-			t.Fatal(err)
-		}
-		var rows int
-		if err := w.DB.QueryRow("SELECT count(*) FROM ended_logins").Scan(&rows); err != nil || rows != c.rows {
-			t.Errorf("after %s: %d rows, %v; want %d", c.after, rows, err, c.rows)
+		endLogin(t, w, "")
+		if got := endedUntil(t, w); len(got) != c.rows {
+			t.Errorf("after %s: %q, want %d rows", c.after, got, c.rows)
 		}
 	}
 }
