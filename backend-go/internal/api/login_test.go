@@ -137,6 +137,37 @@ func TestOwnPINChangeKeepsManaging(t *testing.T) {
 	w.Device().Login(apitest.Admin, "1357")
 }
 
+// Go's JSON takes a key in other letters for the property, and Huma's validation doesn't look at it: to both it must be
+// unknown, as in Python.
+func TestAKeyInOtherLettersIsUnknown(t *testing.T) {
+	for _, body := range []string{
+		`{"old_pin": "1234", "pin": "1357", "PIN": "abc"}`,
+		`{"PIN": "abc", "old_pin": "1234", "pin": "1357"}`,
+		`{"old_pin": "1234", "pin": "1357", "OLD_PIN": "0000"}`,
+		// Of two with the exact name the last counts
+		`{"old_pin": "1234", "pin": "abc", "pin": "1357"}`,
+	} {
+		w := apitest.New(t, nil)
+		w.Login(apitest.Admin)
+		w.Call("PUT", "/api/me/pin", body).Want(200, "")
+		if got := w.Device().TryLogin(apitest.Admin, "1357"); got.Status != 200 {
+			t.Errorf("%s: the PIN isn't 1357: %d %s", body, got.Status, got.Body)
+		}
+	}
+	w := apitest.New(t, nil)
+	w.AddPerson(apitest.Person{Name: "Lena", PIN: apitest.AdminPIN})
+	for _, body := range []string{
+		`{"name": "Admin", "pin": "1234", "NAME": "Lena"}`,
+		`{"NAME": "Lena", "name": "Admin", "pin": "1234"}`,
+		`{"name": "Lena", "name": "Admin", "pin": "1234"}`,
+	} {
+		if got := w.Call("POST", "/api/login", body); got.Status != 200 || got.JSON()["name"] != apitest.Admin {
+			t.Errorf("%s: %d %s, want the Admin", body, got.Status, got.Body)
+		}
+	}
+	w.Call("POST", "/api/login", `{"name": "Admin", "pin": "1234", "pin": "abc"}`).Want(422, "")
+}
+
 // Logging out ends this login for real, in the hub and every app; logging out everywhere ends them all
 
 func wantCleared(t *testing.T, w *apitest.World, got *apitest.Response) {
