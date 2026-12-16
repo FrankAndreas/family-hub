@@ -84,31 +84,58 @@ func TestRestoreFromAFileLeavesTheFileAlone(t *testing.T) {
 	}
 }
 
+// databaseWith is the file of an SQLite database made by these statements.
+func databaseWith(t *testing.T, statements ...string) []byte {
+	t.Helper()
+	path := filepath.Join(t.TempDir(), "other.db")
+	conn, err := db.Open("sqlite:///" + path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, s := range statements {
+		exec(t, conn, s)
+	}
+	conn.Close()
+	content, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return content
+}
+
+// The schema changes with the versions: a backup from before an update must come back too.
+func TestRestoreTakesAnOlderVersionsBackup(t *testing.T) {
+	u := withData(t)
+	older := databaseWith(t, "CREATE TABLE alembic_version (version_num VARCHAR(32) NOT NULL)",
+		"INSERT INTO alembic_version VALUES ('0002')", "CREATE TABLE tiles (id INTEGER)",
+		"CREATE TABLE people (name TEXT)", "INSERT INTO people VALUES ('Nora')")
+	if err := db.Restore(u, "-", bytes.NewReader(older)); err != nil {
+		t.Fatal(err)
+	}
+	wantName(t, u, "Nora")
+}
+
 func TestRestoreRefusesWhatIsNoDatabase(t *testing.T) {
 	u, backup := backedUp(t)
 	before, err := os.ReadFile(pathOf(u))
 	if err != nil {
 		t.Fatal(err)
 	}
-	// An SQLite file of something else
-	other := filepath.Join(t.TempDir(), "other.db")
-	conn, err := db.Open("sqlite:///" + other)
-	if err != nil {
-		t.Fatal(err)
-	}
-	exec(t, conn, "CREATE TABLE people (id INTEGER)")
-	conn.Close()
-	foreign, err := os.ReadFile(other)
-	if err != nil {
-		t.Fatal(err)
-	}
+	unversioned := databaseWith(t, "CREATE TABLE people (id INTEGER)", "CREATE TABLE tiles (id INTEGER)")
+	// The other family apps have Alembic's table too
+	otherApp := databaseWith(t, "CREATE TABLE alembic_version (version_num VARCHAR(32) NOT NULL)",
+		"INSERT INTO alembic_version VALUES ('0010')", "CREATE TABLE things (id INTEGER)")
+	onlyPeople := databaseWith(t, "CREATE TABLE alembic_version (version_num VARCHAR(32) NOT NULL)",
+		"CREATE TABLE people (id INTEGER)")
 	for name, content := range map[string][]byte{
 		"nothing":            nil,
 		"half a backup":      backup[:len(backup)/2],
 		"its first page":     backup[:4096],
 		"a backup's header":  backup[:100],
 		"a text":             []byte("no database"),
-		"another database":   foreign,
+		"no version":         unversioned,
+		"another app's":      otherApp,
+		"one without tiles":  onlyPeople,
 		"a still zipped one": append([]byte{0x1f, 0x8b}, backup...),
 	} {
 		if err := db.Restore(u, "-", bytes.NewReader(content)); err == nil {
@@ -147,5 +174,105 @@ func TestRestoreFailsWhileAnotherHoldsTheDatabase(t *testing.T) {
 	if err := tx.Commit(); err != nil {
 		t.Fatal(err)
 	}
+	wantCopies(t, u)
 	wantName(t, u, "Nora")
+}
+
+// wantCopies: these are the contents of the copies kept of a damaged database.
+func wantCopies(t *testing.T, u string, want ...[]byte) {
+	t.Helper()
+	found, err := filepath.Glob(pathOf(u) + ".damaged-*")
+	if err != nil || len(found) != len(want) {
+		t.Fatalf("copies %q, %v; want %d", found, err, len(want))
+	}
+	for i, path := range found {
+		if got, err := os.ReadFile(path); err != nil || !bytes.Equal(got, want[i]) {
+			t.Errorf("%s isn't the damaged database: %v", path, err)
+		}
+	}
+}
+
+// After a failure the restore is the way back, also when nothing of the database can be read any more.
+func TestRestoreReplacesADamagedDatabase(t *testing.T) {
+	for name, damage := range map[string]func([]byte) []byte{
+		"cut in half":        func(b []byte) []byte { return b[:len(b)/2] },
+		"header overwritten": func(b []byte) []byte { return append(bytes.Repeat([]byte{'x'}, 100), b[100:]...) },
+	} {
+		t.Run(name, func(t *testing.T) {
+			u, backup := backedUp(t)
+			path := pathOf(u)
+			whole, err := os.ReadFile(path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			damaged := damage(whole)
+			if err := os.WriteFile(path, damaged, 0o600); err != nil {
+				t.Fatal(err)
+			}
+			before := inode(t, path)
+			for _, suffix := range []string{"-journal", "-wal", "-shm"} {
+				if err := os.WriteFile(path+suffix, []byte("left over"), 0o600); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if err := db.Restore(u, "-", bytes.NewReader(backup)); err != nil {
+				t.Fatal(err)
+			}
+			wantName(t, u, "Lena")
+			wantCopies(t, u, damaged)
+			if after := inode(t, path); after != before {
+				t.Errorf("inode %d, was %d", after, before)
+			}
+			for _, suffix := range []string{"-journal", "-wal", "-shm"} {
+				if _, err := os.Stat(path + suffix); !os.IsNotExist(err) {
+					t.Errorf("%s: %v, want it gone", suffix, err)
+				}
+			}
+		})
+	}
+}
+
+// What can't be used as a backup never costs a damaged database, which may still be repaired.
+func TestARefusedBackupLeavesADamagedDatabaseAlone(t *testing.T) {
+	u, backup := backedUp(t)
+	if err := os.WriteFile(pathOf(u), []byte("damaged"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Restore(u, "-", bytes.NewReader(backup[:len(backup)/2])); err == nil {
+		t.Error("half a backup was restored")
+	}
+	if got, err := os.ReadFile(pathOf(u)); err != nil || string(got) != "damaged" {
+		t.Errorf("the database is %q, %v", got, err)
+	}
+	wantCopies(t, u)
+}
+
+// Not being allowed to read or write the database isn't damage.
+func TestRestoreLeavesADatabaseItMayNotOpenAlone(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("root may open everything")
+	}
+	for _, mode := range []os.FileMode{0, 0o400} {
+		u, backup := backedUp(t)
+		content := []byte("damaged")
+		if mode == 0 {
+			content, _ = os.ReadFile(pathOf(u))
+		}
+		if err := os.WriteFile(pathOf(u), content, 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Chmod(pathOf(u), mode); err != nil {
+			t.Fatal(err)
+		}
+		if err := db.Restore(u, "-", bytes.NewReader(backup)); err == nil {
+			t.Errorf("mode %o: restored", mode)
+		}
+		if err := os.Chmod(pathOf(u), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if got, err := os.ReadFile(pathOf(u)); err != nil || !bytes.Equal(got, content) {
+			t.Errorf("mode %o: the database changed: %v", mode, err)
+		}
+		wantCopies(t, u)
+	}
 }

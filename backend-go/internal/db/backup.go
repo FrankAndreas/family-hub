@@ -61,7 +61,7 @@ func Backup(url, dest string, out io.Writer) error {
 func fileOf(url string) (string, error) {
 	path, ok := strings.CutPrefix(url, "sqlite:///")
 	if !ok || path == "" || path == ":memory:" {
-		return "", fmt.Errorf("DATABASE_URL %q is not a sqlite:/// URL of a file", url)
+		return "", errNotSQLite(url)
 	}
 	return path, nil
 }
