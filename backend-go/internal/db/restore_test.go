@@ -250,7 +250,7 @@ func TestARefusedBackupLeavesADamagedDatabaseAlone(t *testing.T) {
 // Not being allowed to read or write the database isn't damage.
 func TestRestoreLeavesADatabaseItMayNotOpenAlone(t *testing.T) {
 	if os.Geteuid() == 0 {
-		t.Skip("root may open everything")
+		t.Fatal("root may open everything: run the tests as an ordinary user, as scripts/go-dev.sh does")
 	}
 	for _, mode := range []os.FileMode{0, 0o400} {
 		u, backup := backedUp(t)

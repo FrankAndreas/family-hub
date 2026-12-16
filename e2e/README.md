@@ -15,7 +15,14 @@ npx playwright install chromium
 E2E_PYTHON=../venv/bin/python npm test
 ```
 
-`E2E_PYTHON` is the Python that has the backend's packages. Projects: `tablet` (1180×820) runs everything; `phone`
+`E2E_PYTHON` is the Python that has the backend's packages.
+
+`E2E_BACKEND=go npm test` runs the same tests against the Go backend (`backend-go/`), without any Python: its runtime
+image, on the host network and as your user. The image is built from `backend-go/Dockerfile` (minutes the first time)
+unless `E2E_IMAGE` names one. The wall's calendar then comes from `fake-planner.mjs` and its photos from `photos/`
+(two generated pictures of one colour), which `serve.py` provides for Python. CI runs the tests against both.
+
+Projects: `tablet` (1180×820) runs everything; `phone`
 runs `phone.spec.ts`.
 
 | Spec | What it shows |

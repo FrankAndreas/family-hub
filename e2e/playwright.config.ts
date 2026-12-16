@@ -4,9 +4,72 @@ import { OUTBOX, PYTHON as python } from './tests/helpers';
 
 // The tests start their own backend (fresh SQLite database, Admin PIN 1111) and frontend on ports of their own, so a
 // dev server on 8000/5173 and its data are never touched. E2E_PYTHON: the Python with the backend's packages.
+// E2E_BACKEND=go tests the Go backend (backend-go/) instead of the Python one: its runtime image (E2E_IMAGE, built from
+// backend-go/Dockerfile unless given) runs on the host network, as the host user, with the data folder mounted.
 export const BACKEND = 'http://localhost:8110';
 export const FRONTEND = 'http://localhost:3110';
+const PLANNER = 'http://127.0.0.1:8111';
 const data = path.resolve(__dirname, '.tmp');
+const chosen = process.env.E2E_BACKEND || 'python';
+if (!['python', 'go'].includes(chosen)) throw new Error(`E2E_BACKEND is "${chosen}", not python or go`);
+const photos = chosen === 'go' ? path.resolve(__dirname, 'photos') : `${data}/photos`;
+
+const backendEnv: Record<string, string> = {
+    DATABASE_URL: `sqlite:///${data}/e2e.db`,
+    DATA_DIR: data,
+    INITIAL_ADMIN_PIN: '1111',
+    DEFAULT_LANGUAGE: 'en',
+    // Plain http in the tests: a Secure cookie would never come back
+    COOKIE_INSECURE: '1',
+    // "Forgot PIN" on, with the mails written to a file the tests read instead of sent (never on the NAS)
+    RESEND_API_KEY: 'test',
+    MAIL_FROM: 'hub@example.org',
+    HUB_PUBLIC_URL: FRONTEND,
+    MAIL_OUTBOX: OUTBOX,
+    // The wall's photos (serve.py puts two there; for Go the same two are in e2e/photos) and a fake planner (serve.py
+    // runs it; for Go fake-planner.mjs)
+    PHOTO_DIR: photos,
+    PLANNER_URL: PLANNER,
+};
+
+const fresh = `rm -rf "${data}" && mkdir -p "${data}"`;
+const pythonBackend = {
+    command: `${fresh} && "${python}" ../e2e/serve.py`,
+    cwd: path.resolve(__dirname, '..', 'backend'),
+    url: `${BACKEND}/health`,
+    env: backendEnv,
+    reuseExistingServer: false,
+    timeout: 60_000,
+};
+
+const container = 'hub-e2e-backend-go';
+const image = process.env.E2E_IMAGE || 'family-hub-backend-go:e2e';
+const build = process.env.E2E_IMAGE ? '' : `docker build -q -t ${image} "${path.resolve(__dirname, '..', 'backend-go')}" >/dev/null && `;
+// The container has no time zone of its own: the wall's "today" must be the browser's and the planner's
+const goEnv = { ...backendEnv, TZ: process.env.TZ || Intl.DateTimeFormat().resolvedOptions().timeZone };
+const goBackend = {
+    // exec: Playwright's SIGTERM reaches docker run, which stops the container (--rm removes it); a container left over
+    // from an aborted run is removed first
+    command: `docker rm -f ${container} >/dev/null 2>&1; ${fresh} && ${build}`
+        + `exec docker run --rm --name ${container} --network host --user "$(id -u):$(id -g)" `
+        + `-v "${data}:${data}" -v "${photos}:${photos}:ro" `
+        + Object.keys(goEnv).map(name => `-e ${name} `).join('')
+        + `${image} serve --port 8110`,
+    cwd: __dirname,
+    url: `${BACKEND}/health`,
+    env: goEnv,
+    reuseExistingServer: false,
+    gracefulShutdown: { signal: 'SIGTERM' as const, timeout: 10_000 },
+    // A first build of the image takes minutes
+    timeout: process.env.E2E_IMAGE ? 60_000 : 900_000,
+};
+const planner = {
+    command: 'node fake-planner.mjs',
+    cwd: __dirname,
+    url: `${PLANNER}/health`,
+    reuseExistingServer: false,
+    timeout: 30_000,
+};
 
 export default defineConfig({
     testDir: './tests',
@@ -28,29 +91,7 @@ export default defineConfig({
         { name: 'phone', use: { ...devices['Pixel 7'] }, testMatch: /phone\.spec\.ts/ },
     ],
     webServer: [
-        {
-            command: `rm -rf "${data}" && mkdir -p "${data}" && "${python}" ../e2e/serve.py`,
-            cwd: path.resolve(__dirname, '..', 'backend'),
-            url: `${BACKEND}/health`,
-            env: {
-                DATABASE_URL: `sqlite:///${data}/e2e.db`,
-                DATA_DIR: data,
-                INITIAL_ADMIN_PIN: '1111',
-                DEFAULT_LANGUAGE: 'en',
-                // Plain http in the tests: a Secure cookie would never come back
-                COOKIE_INSECURE: '1',
-                // "Forgot PIN" on, with the mails written to a file the tests read instead of sent (never on the NAS)
-                RESEND_API_KEY: 'test',
-                MAIL_FROM: 'hub@example.org',
-                HUB_PUBLIC_URL: FRONTEND,
-                MAIL_OUTBOX: OUTBOX,
-                // The wall's photos (serve.py puts two there) and a fake planner (serve.py runs it)
-                PHOTO_DIR: `${data}/photos`,
-                PLANNER_URL: 'http://127.0.0.1:8111',
-            },
-            reuseExistingServer: false,
-            timeout: 60_000,
-        },
+        ...(chosen === 'go' ? [planner, goBackend] : [pythonBackend]),
         {
             // Vite forwards /api to the test backend, so the login cookie is the page's own (as with nginx)
             // theme:copy as predev does: the page loads /theme-init.js first

@@ -560,7 +560,7 @@ func TestAPipeIsNoPhoto(t *testing.T) {
 func needsPermissions(t *testing.T) {
 	t.Helper()
 	if os.Geteuid() == 0 {
-		t.Skip("root reads and writes every folder")
+		t.Fatal("root reads and writes every folder: run the tests as an ordinary user, as scripts/go-dev.sh does")
 	}
 }
 

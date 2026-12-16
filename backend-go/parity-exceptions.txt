@@ -1,0 +1,41 @@
+# Python tests whose name finds no Go test (scripts/test-parity.sh).
+
+# Without a Go counterpart, each with its reason: <test>  <reason>
+tests/test_migrations.py::test_migration_matches_models  It compares Alembic's migrations with the ORM models; Go has no models, its schema is compared with Alembic's (TestSetupCreatesTheSchemaOfExistingDatabases) and its queries are checked against it by sqlc.
+tests/test_migrations.py::test_migration_logs_everyone_out  It runs one of Alembic's old steps; Go starts at the last one (0010) and refuses other versions.
+tests/test_migrations.py::test_a_failing_migration_leaves_nothing_behind  It runs a failing Alembic step; Go has no steps, and an empty database is set up in one transaction.
+tests/test_wall_photos.py::test_large_jpeg_decoded_reduced  It watches Pillow's own draft(); libvips has no such call. What it is for, little memory for a camera photo, is measured (scripts/measure-memory.sh).
+tests/test_client.py::test_the_client_reads_the_hubs_answers  The Python client alone: what it reads of the hub, /api/session and /api/apps/<key>/people, is the same from both backends by the contract check.
+tests/test_client.py::test_what_the_client_keeps  The Python client alone.
+tests/test_client.py::test_a_hub_that_is_down_keeps_logins_with_access_for_a_while  The Python client alone.
+tests/test_client.py::test_what_the_hub_answered_last_ends_the_grace  The Python client alone.
+tests/test_client.py::test_the_fake_tells_the_app_what_changed  The Python client's fake alone.
+tests/test_client.py::test_the_client_over_http  The Python client alone.
+tests/test_client.py::test_the_addresses_from_the_settings  The Python client alone.
+tests/test_client.py::test_an_older_hub_without_themes  The Python client alone.
+tests/test_client.py::test_the_fake_sets_a_theme  The Python client's fake alone.
+
+# The same test under another name: <test> = <Go test>
+tests/test_client.py::test_the_fake_answers_as_the_hub = TestTheGoFakeAnswersAsTheHub
+tests/test_addresses.py::test_nas_command_prints_a_confirm_link = TestTheCommandsBesideARunningServer
+tests/test_pin_reset.py::test_nas_command_prints_a_working_link = TestTheCommandsBesideARunningServer
+tests/test_pin_reset.py::test_not_through_the_tunnel = TestResetNotThroughTheTunnel
+tests/test_pin_reset.py::test_off_without_settings = TestMailsOffWithoutSettings
+tests/test_logout.py::test_logout_clears_both_cookies = TestLogoutClearsTheCookie
+tests/test_tokens.py::test_signing_key_made_at_start = TestStartSetsUpAFreshDatabase
+tests/test_wall_events.py::test_cached_10_minutes = TestEventsCached10Minutes
+tests/test_wall_guards.py::test_every_wall_endpoint_refused_through_tunnel = TestEveryWallEndpointRefusedThroughTheTunnel
+tests/test_wall_guards.py::test_wall_hosts_leave_session_alone = TestWallHostsLeaveTheSessionAlone
+tests/test_wall_guards.py::test_wall_open_without_login = TestWallOpenWithoutALogin
+tests/test_wall_guards.py::test_wall_refused_through_tunnel = TestWallConfigRefusedThroughTheTunnel
+tests/test_wall_guards.py::test_wall_settings_read_from_environment = TestEverySettingHasItsVariable
+tests/test_wall_photos.py::test_refused_through_tunnel = TestPhotosRefusedThroughTunnel
+tests/test_wall_settings.py::test_bounds = TestWallBounds
+tests/test_wall_settings.py::test_child_cannot_change = TestAChildCannotChangeTheWall
+tests/test_wall_settings.py::test_config_refused_through_tunnel = TestWallConfigRefusedThroughTheTunnel
+tests/test_wall_settings.py::test_not_from_outside = TestWallSettingsNotFromOutside
+tests/test_wall_settings.py::test_settings_need_a_login = TestWallSettingsNeedALogin
+tests/test_wall_weather.py::test_cached_30_minutes = TestWeatherCached30Minutes
+tests/test_wall_weather.py::test_error_at_first_404 = TestWeatherErrorAtFirst404
+tests/test_wall_weather.py::test_last_good_kept_6_hours_on_error = TestLastGoodWeatherKept6HoursOnError
+tests/test_wall_weather.py::test_none_after_6_hours = TestNoWeatherAfter6Hours
