@@ -30,7 +30,8 @@ var createSchema string
 // Open opens the database of a URL (sqlite:///relative.db, sqlite:////absolute.db), creating its
 // folder. Every connection enforces foreign keys; there is exactly one connection, which serialises all access
 // (SQLite allows one writer anyway, and the default rollback journal blocks readers during a write: one handle
-// avoids "database is locked" without retries). No WAL.
+// avoids "database is locked" without retries). No WAL. A transaction takes the write lock at its start, waiting for
+// another process (a command beside the server): taking it only after a read would fail at once.
 func Open(url string) (*sql.DB, error) {
 	const prefix = "sqlite:///"
 	path, ok := strings.CutPrefix(url, prefix)
@@ -45,7 +46,7 @@ func Open(url string) (*sql.DB, error) {
 		}
 		dsn = "file:" + path
 	}
-	conn, err := sql.Open("sqlite3", dsn+"?_foreign_keys=on&_busy_timeout=5000")
+	conn, err := sql.Open("sqlite3", dsn+"?_foreign_keys=on&_busy_timeout=5000&_txlock=immediate")
 	if err != nil {
 		return nil, fmt.Errorf("db: %w", err)
 	}

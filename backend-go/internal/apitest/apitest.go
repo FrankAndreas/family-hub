@@ -18,6 +18,7 @@ import (
 	"net/http/httptest"
 	"net/url"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 	"sync"
@@ -33,6 +34,7 @@ import (
 	"github.com/frankandreas/family-hub/backend/internal/db/q"
 	"github.com/frankandreas/family-hub/backend/internal/family"
 	"github.com/frankandreas/family-hub/backend/internal/keys"
+	"github.com/frankandreas/family-hub/backend/internal/mailer"
 	"github.com/frankandreas/family-hub/backend/internal/pins"
 	"github.com/frankandreas/family-hub/backend/internal/pytext"
 )
@@ -57,6 +59,11 @@ const (
 
 // Access is the environment that switches Cloudflare Access on.
 var Access = map[string]string{"CF_TEAM_DOMAIN": CFTeam, "CF_AUDIENCE": CFAudience + ", " + CFAppsAud}
+
+// MailsOn is the environment that switches mails on; they land in World.Mails instead of at Resend.
+var MailsOn = map[string]string{
+	"RESEND_API_KEY": "test", "MAIL_FROM": "hub@example.org", "HUB_PUBLIC_URL": "https://home.local.example.ch",
+}
 
 // Headers are request headers; an empty value leaves out one a Device sends by itself.
 type Headers map[string]string
@@ -84,6 +91,7 @@ type World struct {
 	Key      *keys.Key
 	Auth     *auth.Auth
 	Pins     *pins.Pins
+	Mailer   *mailer.Mailer
 	Handler  http.Handler
 
 	t    *testing.T
@@ -92,6 +100,8 @@ type World struct {
 	mu      sync.Mutex
 	now     time.Time
 	fetched []string
+	mails   []mailer.Mail
+	noMail  error
 }
 
 // New is a hub as freshly installed, with the parent Admin (PIN 1234) and these settings on top of the tests' own.
@@ -135,12 +145,17 @@ func New(t *testing.T, env map[string]string) *World {
 	w.Auth = auth.New(w.DB, w.Key, settings, w.Now)
 	w.Auth.Cloudflare.Fetch = w.cloudflareKeys
 	w.Pins = pins.New(w.DB, w.Now, pinCost)
+	w.Mailer = mailer.New(settings)
+	w.Mailer.Send = w.TakeMail
 	w.Handler = api.New(api.Deps{
-		DB: w.DB, Settings: settings, Key: w.Key, Auth: w.Auth, Pins: w.Pins, Now: w.Now,
+		DB: w.DB, Settings: settings, Key: w.Key, Auth: w.Auth, Pins: w.Pins, Mailer: w.Mailer, Now: w.Now,
 	})
 	w.browser = w.Device()
 	return w
 }
+
+// Browser is the hub's first browser, the one World is used as.
+func (w *World) Browser() *Device { return w.browser }
 
 // SetNow fixes the hub's clock at this time; call it again to move it. Until then the clock is the real one.
 func (w *World) SetNow(at time.Time) {
@@ -295,6 +310,58 @@ func (w *World) Fetched() []string {
 	return slices.Clone(w.fetched)
 }
 
+// TakeMail plays Resend: it keeps the mail for Mails, or fails as FailMails says.
+func (w *World) TakeMail(mail mailer.Mail) error {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	if w.noMail != nil {
+		return w.noMail
+	}
+	w.mails = append(w.mails, mail)
+	return nil
+}
+
+// FailMails makes every mail from now on fail with this error.
+func (w *World) FailMails(err error) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	w.noMail = err
+}
+
+// Mails are the mails sent so far. They go out after the answer: this waits for them.
+func (w *World) Mails() []mailer.Mail {
+	w.t.Helper()
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	if !w.Mailer.Wait(ctx) {
+		w.t.Fatal("the mails don't go out")
+	}
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	return slices.Clone(w.mails)
+}
+
+// LastLink is the token in the last mail, whose link opens this page of the hub ("reset-pin", "confirm-email").
+func (w *World) LastLink(page string) string {
+	w.t.Helper()
+	mails := w.Mails()
+	if len(mails) == 0 {
+		w.t.Fatal("no mail")
+	}
+	return LinkToken(w.t, page, mails[len(mails)-1].Text)
+}
+
+// LinkToken is the token of the link to this page in a text. It sits after "#": browsers never send that part, so no
+// access log on the way holds it (security review 2026-10-30).
+func LinkToken(t *testing.T, page, text string) string {
+	t.Helper()
+	found := regexp.MustCompile(`https://home\.local\.example\.ch/` + page + `#token=([A-Za-z0-9_-]+)`).FindStringSubmatch(text)
+	if found == nil {
+		t.Fatalf("no link to %s in %q", page, text)
+	}
+	return found[1]
+}
+
 // CloudflareClaims are what Cloudflare says about the person with this address, for an hour. `set` changes claims; nil
 // leaves one out.
 func (w *World) CloudflareClaims(email string, set ...jwt.MapClaims) jwt.MapClaims {
@@ -406,6 +473,12 @@ func (d *Device) Get(path string, headers ...Headers) *Response {
 // is.
 func (d *Device) Call(method, path string, body any, headers ...Headers) *Response {
 	d.w.t.Helper()
+	return d.Do(d.Request(method, path, body, headers...))
+}
+
+// Request is the request Call sends, for tests that change it before Do.
+func (d *Device) Request(method, path string, body any, headers ...Headers) *http.Request {
+	d.w.t.Helper()
 	var content []byte
 	switch body := body.(type) {
 	case nil:
@@ -432,6 +505,11 @@ func (d *Device) Call(method, path string, body any, headers ...Headers) *Respon
 			}
 		}
 	}
+	return r
+}
+
+// Do sends the request and keeps the cookies of its answer.
+func (d *Device) Do(r *http.Request) *Response {
 	rec := httptest.NewRecorder()
 	d.w.Handler.ServeHTTP(rec, r)
 	answer := rec.Result()

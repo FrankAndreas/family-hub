@@ -86,6 +86,16 @@ func (g Guards) RequireManager(ctx huma.Context, next func(huma.Context)) {
 	})
 }
 
+// RequireManagerOrOutside is for one's own language, colour and theme: outside, the Cloudflare login is enough for them;
+// at home, it takes the manage cookie.
+func (g Guards) RequireManagerOrOutside(ctx huma.Context, next func(huma.Context)) {
+	if r, _ := humago.Unwrap(ctx); Outside(r) {
+		g.RequirePerson(ctx, next)
+		return
+	}
+	g.RequireManager(ctx, next)
+}
+
 // RequireParent is for a parent, at home, with the manage cookie: every parent right is about managing the family.
 func (g Guards) RequireParent(ctx huma.Context, next func(huma.Context)) {
 	g.RequireManager(ctx, func(ctx huma.Context) {

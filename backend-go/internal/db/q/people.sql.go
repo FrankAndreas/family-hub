@@ -148,6 +148,33 @@ func (q *Queries) AnyPeople(ctx context.Context) (bool, error) {
 	return exists, err
 }
 
+const deletePerson = `-- name: DeletePerson :exec
+DELETE FROM people WHERE id = ?
+`
+
+// With their browsers, links and app access (ON DELETE CASCADE). The id never comes back (AUTOINCREMENT).
+func (q *Queries) DeletePerson(ctx context.Context, id int64) error {
+	_, err := q.db.ExecContext(ctx, deletePerson, id)
+	return err
+}
+
+const emailTaken = `-- name: EmailTaken :one
+SELECT EXISTS (SELECT 1 FROM people WHERE email = ? AND id != ?)
+`
+
+type EmailTakenParams struct {
+	Email sql.NullString
+	ID    int64
+}
+
+// Whether somebody else has the address, confirmed.
+func (q *Queries) EmailTaken(ctx context.Context, arg EmailTakenParams) (bool, error) {
+	row := q.db.QueryRowContext(ctx, emailTaken, arg.Email, arg.ID)
+	var exists bool
+	err := row.Scan(&exists)
+	return exists, err
+}
+
 const endLogins = `-- name: EndLogins :exec
 UPDATE people SET token_version = token_version + 1 WHERE id = ?
 `
@@ -156,6 +183,78 @@ UPDATE people SET token_version = token_version + 1 WHERE id = ?
 func (q *Queries) EndLogins(ctx context.Context, id int64) error {
 	_, err := q.db.ExecContext(ctx, endLogins, id)
 	return err
+}
+
+const nameTaken = `-- name: NameTaken :one
+SELECT EXISTS (SELECT 1 FROM people WHERE name_key = ? AND id != ?)
+`
+
+type NameTakenParams struct {
+	NameKey string
+	ID      int64
+}
+
+// Whether somebody else (than the person with this id; 0 is nobody) has the name.
+func (q *Queries) NameTaken(ctx context.Context, arg NameTakenParams) (bool, error) {
+	row := q.db.QueryRowContext(ctx, nameTaken, arg.NameKey, arg.ID)
+	var exists bool
+	err := row.Scan(&exists)
+	return exists, err
+}
+
+const otherActiveParents = `-- name: OtherActiveParents :one
+SELECT count(*) FROM people WHERE role = 'PARENT' AND active = 1 AND id != ?
+`
+
+func (q *Queries) OtherActiveParents(ctx context.Context, id int64) (int64, error) {
+	row := q.db.QueryRowContext(ctx, otherActiveParents, id)
+	var count int64
+	err := row.Scan(&count)
+	return count, err
+}
+
+const people = `-- name: People :many
+SELECT id, name, name_key, email, pin_hash, role, active, color, language, failed_logins, locked_until, lockouts, token_version, created_at, email_pending, theme FROM people ORDER BY name_key
+`
+
+func (q *Queries) People(ctx context.Context) ([]Person, error) {
+	rows, err := q.db.QueryContext(ctx, people)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []Person
+	for rows.Next() {
+		var i Person
+		if err := rows.Scan(
+			&i.ID,
+			&i.Name,
+			&i.NameKey,
+			&i.Email,
+			&i.PinHash,
+			&i.Role,
+			&i.Active,
+			&i.Color,
+			&i.Language,
+			&i.FailedLogins,
+			&i.LockedUntil,
+			&i.Lockouts,
+			&i.TokenVersion,
+			&i.CreatedAt,
+			&i.EmailPending,
+			&i.Theme,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const personByID = `-- name: PersonByID :one
@@ -247,6 +346,63 @@ func (q *Queries) SetTries(ctx context.Context, arg SetTriesParams) (Person, err
 		arg.FailedLogins,
 		arg.Lockouts,
 		arg.LockedUntil,
+		arg.ID,
+	)
+	var i Person
+	err := row.Scan(
+		&i.ID,
+		&i.Name,
+		&i.NameKey,
+		&i.Email,
+		&i.PinHash,
+		&i.Role,
+		&i.Active,
+		&i.Color,
+		&i.Language,
+		&i.FailedLogins,
+		&i.LockedUntil,
+		&i.Lockouts,
+		&i.TokenVersion,
+		&i.CreatedAt,
+		&i.EmailPending,
+		&i.Theme,
+	)
+	return i, err
+}
+
+const updatePerson = `-- name: UpdatePerson :one
+UPDATE people SET name = ?, name_key = ?, email = ?, email_pending = ?, role = ?, active = ?, color = ?, language = ?,
+	theme = ?, token_version = ?
+WHERE id = ? RETURNING id, name, name_key, email, pin_hash, role, active, color, language, failed_logins, locked_until, lockouts, token_version, created_at, email_pending, theme
+`
+
+type UpdatePersonParams struct {
+	Name         string
+	NameKey      string
+	Email        sql.NullString
+	EmailPending sql.NullString
+	Role         string
+	Active       bool
+	Color        sql.NullString
+	Language     sql.NullString
+	Theme        sql.NullString
+	TokenVersion int64
+	ID           int64
+}
+
+// What people change about a person; a new PIN is SetPIN's.
+func (q *Queries) UpdatePerson(ctx context.Context, arg UpdatePersonParams) (Person, error) {
+	row := q.db.QueryRowContext(ctx, updatePerson,
+		arg.Name,
+		arg.NameKey,
+		arg.Email,
+		arg.EmailPending,
+		arg.Role,
+		arg.Active,
+		arg.Color,
+		arg.Language,
+		arg.Theme,
+		arg.TokenVersion,
 		arg.ID,
 	)
 	var i Person

@@ -31,3 +31,27 @@ WHERE id = ?;
 -- name: EndLogins :exec
 -- Every login of the person, on every device.
 UPDATE people SET token_version = token_version + 1 WHERE id = ?;
+
+-- name: People :many
+SELECT * FROM people ORDER BY name_key;
+
+-- name: NameTaken :one
+-- Whether somebody else (than the person with this id; 0 is nobody) has the name.
+SELECT EXISTS (SELECT 1 FROM people WHERE name_key = ? AND id != ?);
+
+-- name: EmailTaken :one
+-- Whether somebody else has the address, confirmed.
+SELECT EXISTS (SELECT 1 FROM people WHERE email = ? AND id != ?);
+
+-- name: OtherActiveParents :one
+SELECT count(*) FROM people WHERE role = 'PARENT' AND active = 1 AND id != ?;
+
+-- name: UpdatePerson :one
+-- What people change about a person; a new PIN is SetPIN's.
+UPDATE people SET name = ?, name_key = ?, email = ?, email_pending = ?, role = ?, active = ?, color = ?, language = ?,
+	theme = ?, token_version = ?
+WHERE id = ? RETURNING *;
+
+-- name: DeletePerson :exec
+-- With their browsers, links and app access (ON DELETE CASCADE). The id never comes back (AUTOINCREMENT).
+DELETE FROM people WHERE id = ?;

@@ -150,7 +150,8 @@ func TestNoRouteTakesAKeyInOtherLetters(t *testing.T) {
 	api.AddDeepRoute(w.Handler, &api.Deep{})
 	w.Login(apitest.Admin)
 	registry, bodies := api.BodySchemas(w.Handler)
-	for _, known := range []string{"POST /api/login", "PUT /api/me/pin", "POST /api/_test/deep"} {
+	for _, known := range []string{"POST /api/login", "PUT /api/me/pin", "PATCH /api/me",
+		"POST /api/people", "PATCH /api/people/{person_id}", "POST /api/_test/deep"} {
 		if bodies[known] == nil {
 			t.Errorf("%s isn't looked at", known)
 		}

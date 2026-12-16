@@ -20,12 +20,17 @@ const (
 	person  access = "person"  // whoever is logged in
 	manager access = "manager" // whoever is logged in at home, with the manage cookie
 	parent  access = "parent"  // a parent, likewise
+
+	// whoever is logged in; at home with the manage cookie, outside with the Cloudflare login alone
+	managerOrOutside access = "manager-or-outside"
 )
 
 // accessKey is where an operation's metadata has its access, for the tests that go through all routes.
 const accessKey = "access"
 
 // register adds a route for those who may use it. Every route goes through it: a test fails for one that doesn't.
+//
+// A change that has begun is finished, also when the client hangs up: its handler's context doesn't end with the request.
 func register[I, O any](s *server, who access, op huma.Operation, handler func(context.Context, *I) (*O, error)) {
 	guards := s.Auth.Guards(s.api)
 	switch who {
@@ -38,10 +43,16 @@ func register[I, O any](s *server, who access, op huma.Operation, handler func(c
 		op.Middlewares = append(op.Middlewares, guards.RequireManager)
 	case parent:
 		op.Middlewares = append(op.Middlewares, guards.RequireParent)
+	case managerOrOutside:
+		op.Middlewares = append(op.Middlewares, guards.RequireManagerOrOutside)
 	default:
 		panic("who may use " + op.Path + "?")
 	}
 	op.Metadata = map[string]any{accessKey: who}
+	if op.Method != http.MethodGet {
+		change := handler
+		handler = func(ctx context.Context, in *I) (*O, error) { return change(context.WithoutCancel(ctx), in) }
+	}
 	huma.Register(s.api, op, handler)
 }
 

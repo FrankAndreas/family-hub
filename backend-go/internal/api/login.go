@@ -9,6 +9,7 @@ import (
 	"github.com/frankandreas/family-hub/backend/internal/apierr"
 	"github.com/frankandreas/family-hub/backend/internal/auth"
 	"github.com/frankandreas/family-hub/backend/internal/db/q"
+	"github.com/frankandreas/family-hub/backend/internal/family"
 )
 
 type configOutput struct {
@@ -31,6 +32,14 @@ type meOutput struct {
 type loginInput struct{ Body LoginIn }
 
 type ownPINInput struct{ Body OwnPINIn }
+
+type changeMeInput struct{ Body MePatch }
+
+type pinResetInput struct{ Body PINResetIn }
+
+type pinResetConfirmInput struct{ Body PINResetConfirmIn }
+
+type emailConfirmInput struct{ Body EmailConfirmIn }
 
 // okOutput is a change that is done, with the cookies it sets or clears.
 type okOutput struct {
@@ -58,7 +67,7 @@ func (s *server) registerLogin() {
 		OperationID: "public-config", Method: http.MethodGet, Path: "/api/config",
 	}, func(context.Context, *struct{}) (*configOutput, error) {
 		out := &configOutput{}
-		out.Body.DefaultLanguage, out.Body.Mails = s.Settings.DefaultLanguage, s.Settings.MailConfigured()
+		out.Body.DefaultLanguage, out.Body.Mails = s.Settings.DefaultLanguage, s.Mailer.Configured()
 		return out, nil
 	})
 
@@ -131,6 +140,25 @@ func (s *server) registerLogin() {
 		return out, nil
 	})
 
+	register(s, managerOrOutside, huma.Operation{
+		OperationID: "change-me", Method: http.MethodPatch, Path: "/api/me",
+	}, func(ctx context.Context, in *changeMeInput) (*meOutput, error) {
+		r, header := request(ctx), http.Header{}
+		p, changed, err := s.people.ChangeLook(ctx, viewer(ctx).ID, family.Look(in.Body))
+		if err != nil {
+			return nil, err
+		}
+		if changed {
+			// The apps show it at once, not after their kept answer about this login expires. With the version of the login
+			// that asked: one ended everywhere meanwhile stays ended
+			p.TokenVersion = viewer(ctx).TokenVersion
+			s.Auth.Reissue(r, header, p)
+		}
+		out := &meOutput{SetCookie: header["Set-Cookie"], Body: s.personOut(p)}
+		out.Body.AtHome = !auth.Outside(r)
+		return out, nil
+	})
+
 	register(s, manager, huma.Operation{
 		OperationID: "set-own-pin", Method: http.MethodPut, Path: "/api/me/pin",
 	}, func(ctx context.Context, in *ownPINInput) (*okOutput, error) {
@@ -149,6 +177,35 @@ func (s *server) registerLogin() {
 			return nil, err
 		}
 		return done(header), nil
+	})
+
+	// Forgot PIN: a link to the person's address, if any. The same answer whatever the case
+	register(s, atHome, huma.Operation{
+		OperationID: "ask-pin-reset", Method: http.MethodPost, Path: "/api/pin-reset",
+	}, func(ctx context.Context, in *pinResetInput) (*okOutput, error) {
+		if err := s.people.RequestReset(ctx, in.Body.Name); err != nil {
+			return nil, err
+		}
+		return done(nil), nil
+	})
+
+	register(s, atHome, huma.Operation{
+		OperationID: "confirm-pin-reset", Method: http.MethodPost, Path: "/api/pin-reset/confirm",
+	}, func(ctx context.Context, in *pinResetConfirmInput) (*okOutput, error) {
+		if err := s.people.ConfirmReset(ctx, in.Body.Token, in.Body.PIN); err != nil {
+			return nil, err
+		}
+		return done(nil), nil
+	})
+
+	// The link mailed to a new address: from now on it is the person's address
+	register(s, atHome, huma.Operation{
+		OperationID: "confirm-email", Method: http.MethodPost, Path: "/api/email-confirm",
+	}, func(ctx context.Context, in *emailConfirmInput) (*okOutput, error) {
+		if err := s.people.ConfirmAddress(ctx, in.Body.Token); err != nil {
+			return nil, err
+		}
+		return done(nil), nil
 	})
 }
 
