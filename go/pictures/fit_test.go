@@ -12,6 +12,7 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+	"time"
 
 	"github.com/frankandreas/family-hub/go/pictures"
 )
@@ -160,5 +161,78 @@ func TestFitRefusesATruncatedFile(t *testing.T) {
 	}
 	if _, err := pictures.Fit(context.Background(), path, wall); !errors.Is(err, pictures.ErrUnreadable) {
 		t.Errorf("err = %v, want ErrUnreadable", err)
+	}
+}
+
+// colourSpace is the data colour space a JPEG's profile is for ("RGB ", "GRAY", "CMYK"); "" without a profile.
+func colourSpace(t *testing.T, data []byte) string {
+	t.Helper()
+	profile := iccProfile(t, data)
+	if len(profile) < 20 {
+		return ""
+	}
+	return string(profile[16:20])
+}
+
+// A profile for CMYK or grey data would tell browsers to read RGB pixels wrongly.
+func TestFitKeepsOnlyAProfileForRGB(t *testing.T) {
+	for _, name := range []string{"cmyk_profile.jpg", "grey_profile.jpg"} {
+		if len(iccProfile(t, sample(t, name))) == 0 {
+			t.Fatalf("%s has no colour profile", name)
+		}
+		if space := colourSpace(t, fit(t, name, wall)); space != "" && space != "RGB " {
+			t.Errorf("%s: the output's profile is for %q, want none or RGB", name, space)
+		}
+	}
+}
+
+func TestFitWaitsForItsTurnAndLeavesWhenCancelled(t *testing.T) {
+	entered, release := make(chan struct{}), make(chan struct{})
+	defer pictures.WhileProcessing(func() {
+		entered <- struct{}{}
+		<-release
+	})()
+	data := sample(t, "jpeg.jpg")
+	done := make(chan error, 1)
+	go func() {
+		_, err := pictures.Process(context.Background(), data, survey)
+		done <- err
+	}()
+	<-entered
+	ctx, cancel := context.WithCancel(context.Background())
+	waited := make(chan error, 1)
+	go func() {
+		_, err := pictures.Fit(ctx, filepath.Join("testdata", "jpeg_800x600.jpg"), wall)
+		waited <- err
+	}()
+	time.Sleep(50 * time.Millisecond) // so that it waits in the queue
+	select {
+	case err := <-waited:
+		t.Fatalf("Fit did not wait for the picture in the slot: %v", err)
+	default:
+	}
+	cancel()
+	select {
+	case err := <-waited:
+		if !errors.Is(err, context.Canceled) {
+			t.Errorf("the cancelled Fit: %v, want context.Canceled", err)
+		}
+	case <-time.After(5 * time.Second):
+		t.Error("the cancelled Fit still waits")
+	}
+	close(release)
+	if err := <-done; err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestFitWithACancelledContextReturnsItsError(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	// Before anything else, a missing file included
+	for _, path := range []string{"testdata/jpeg_800x600.jpg", "testdata/missing.jpg"} {
+		if _, err := pictures.Fit(ctx, path, wall); !errors.Is(err, context.Canceled) {
+			t.Errorf("%s: err = %v, want context.Canceled", path, err)
+		}
 	}
 }

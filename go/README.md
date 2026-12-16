@@ -74,9 +74,10 @@ data, err := pictures.Fit(ctx, path, pictures.FitOptions{
 // a missing file is an error matching fs.ErrNotExist; not a whole picture of these formats: pictures.ErrUnreadable
 ```
 
-One picture is processed at a time (`Process` and `Fit` share the turn), to keep memory low; a caller that waits
-leaves when `ctx` is cancelled. Check the upload's size in bytes before calling. In a JPEG, transparency becomes white. Options that can't work (one missing, a
-quality over 100) are an error other than `ErrUnreadable`: a mistake in the app, not a bad upload.
+One picture is processed at a time (`Process` and `Fit` share the turn), to keep memory low; a caller that waits leaves
+when `ctx` is cancelled. Check the upload's size in bytes before calling. In a JPEG, transparency becomes white. Options
+that can't work (one missing, a quality over 100) are an error other than `ErrUnreadable`: a mistake in the app, not a
+bad upload.
 
 ## Develop
 
