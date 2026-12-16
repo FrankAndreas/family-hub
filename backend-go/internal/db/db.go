@@ -63,6 +63,9 @@ var schemeOf = regexp.MustCompile(`^([a-z][a-z0-9+.-]*)://`)
 // errNotSQLite says what is wrong with DATABASE_URL, with no more of it than its scheme: a URL of another kind of
 // database may have a password.
 func errNotSQLite(url string) error {
+	if strings.HasPrefix(url, "sqlite://") {
+		return errors.New("DATABASE_URL names no file after sqlite:///; it must be like sqlite:////data/hub.db")
+	}
 	if scheme := schemeOf.FindStringSubmatch(url); scheme != nil {
 		return fmt.Errorf("DATABASE_URL must be the sqlite:/// URL of a file, not this %s:// one", scheme[1])
 	}

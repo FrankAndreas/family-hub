@@ -314,3 +314,13 @@ func TestTimeIsWrittenInUTCAndNullable(t *testing.T) {
 		t.Errorf("read back %+v, %v", back, err)
 	}
 }
+
+// "sqlite:///" is the right kind of URL: the message must say that the file is missing, not that the kind is wrong.
+func TestAURLWithoutAFileIsExplained(t *testing.T) {
+	_, opened := db.Open("sqlite:///")
+	for what, err := range map[string]error{"open": opened, "backup": db.Backup("sqlite:///", "-", nil), "restore": db.Restore("sqlite:///", "-", nil)} {
+		if err == nil || !strings.Contains(err.Error(), "DATABASE_URL names no file after sqlite:///") {
+			t.Errorf("%s: %v", what, err)
+		}
+	}
+}

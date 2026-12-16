@@ -178,7 +178,7 @@ func TestRestoreFailsWhileAnotherHoldsTheDatabase(t *testing.T) {
 	wantName(t, u, "Nora")
 }
 
-// wantCopies: these are the contents of the copies kept of a damaged database.
+// wantCopies: these are the contents of the copies kept of a damaged database, by name.
 func wantCopies(t *testing.T, u string, want ...[]byte) {
 	t.Helper()
 	found, err := filepath.Glob(pathOf(u) + ".damaged-*")
@@ -187,7 +187,7 @@ func wantCopies(t *testing.T, u string, want ...[]byte) {
 	}
 	for i, path := range found {
 		if got, err := os.ReadFile(path); err != nil || !bytes.Equal(got, want[i]) {
-			t.Errorf("%s isn't the damaged database: %v", path, err)
+			t.Errorf("%s isn't what was damaged: %v", path, err)
 		}
 	}
 }
@@ -211,7 +211,7 @@ func TestRestoreReplacesADamagedDatabase(t *testing.T) {
 			}
 			before := inode(t, path)
 			for _, suffix := range []string{"-journal", "-wal", "-shm"} {
-				if err := os.WriteFile(path+suffix, []byte("left over"), 0o600); err != nil {
+				if err := os.WriteFile(path+suffix, []byte("left over"+suffix), 0o600); err != nil {
 					t.Fatal(err)
 				}
 			}
@@ -219,7 +219,8 @@ func TestRestoreReplacesADamagedDatabase(t *testing.T) {
 				t.Fatal(err)
 			}
 			wantName(t, u, "Lena")
-			wantCopies(t, u, damaged)
+			// Under the names SQLite looks for beside the copy; it makes the -shm itself
+			wantCopies(t, u, damaged, []byte("left over-journal"), []byte("left over-wal"))
 			if after := inode(t, path); after != before {
 				t.Errorf("inode %d, was %d", after, before)
 			}
