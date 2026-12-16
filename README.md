@@ -127,7 +127,13 @@ venv/bin/pytest                       # backend tests
 scripts/dev-backend.sh                # API on :8000 (COOKIE_INSECURE=1 for plain http)
 cd frontend && npm install && npm run dev   # app on :5173, /api forwarded to :8000
 cd e2e && npm install && E2E_PYTHON=../venv/bin/python npm test   # browser tests (e2e/README.md)
+GO_DIR=backend-go scripts/go-dev.sh go test ./...   # the Go backend's tests (in Docker)
+scripts/contract-check.sh             # the same session against the Python and the Go backend
+scripts/test-nas-update.sh            # the NAS's update script, with real containers of both backends
 ```
+
+`backend-go/` is the same backend written in Go, to replace `backend/`; README_DOCKER.md says how to try it
+("Trying the Go backend").
 
 The repository is public: tests and docs use invented people and placeholders (`<domain>`, `<NAS_IP>`, `<team>`).
 

@@ -168,6 +168,31 @@ jobs:
           path: e2e/playwright-report
           retention-days: 7
 
+  # The NAS's update script with real containers of both backends: switching, undoing a broken update, quiet nights
+  nas-update:
+    name: Update script
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - run: shellcheck --severity=warning scripts/nas-update.sh scripts/test-nas-update.sh
+      - uses: docker/setup-buildx-action@v4
+      - uses: docker/build-push-action@v7
+        with:
+          context: backend
+          tags: family-hub-backend:nas-update
+          load: true
+          cache-from: type=gha,scope=backend
+      - uses: docker/build-push-action@v7
+        with:
+          context: backend-go
+          tags: family-hub-backend-go:nas-update
+          load: true
+          cache-from: type=gha,scope=backend-go
+      - run: scripts/test-nas-update.sh
+        env:
+          PYTHON_IMAGE: family-hub-backend:nas-update
+          GO_IMAGE: family-hub-backend-go:nas-update
+
   compose:
     name: Validate docker-compose.yml
     runs-on: ubuntu-latest

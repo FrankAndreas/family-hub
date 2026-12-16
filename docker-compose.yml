@@ -6,10 +6,14 @@
 # runs as root. The ./data folder must exist and belong to that user before the
 # first start: it holds the database and the key that signs the logins.
 #
-# To try your local changes instead: docker compose up -d --build
+# To try your local changes instead: docker compose up -d --build (always the
+# Python backend)
 
 services:
   backend:
+    # The same backend written in Go, to try it (README_DOCKER.md, "Trying the Go backend"): only this name changes,
+    #   image: ghcr.io/frankandreas/family-hub/backend-go:latest
+    # and back. Install it with nas-update.sh, which undoes a switch that goes wrong
     image: ghcr.io/frankandreas/family-hub/backend:latest
     build: ./backend
     container_name: hub-backend
@@ -43,9 +47,12 @@ services:
       - PLANNER_URL=${PLANNER_URL:-}
       - PHOTO_DIR=${PHOTO_DIR:-}
       - WALL_HOSTS=${WALL_HOSTS:-}
+      # A soft memory cap for the Go backend (the Python one ignores it)
+      - GOMEMLIMIT=64MiB
     restart: unless-stopped
     healthcheck:
-      test: [ "CMD-SHELL", "python3 -c 'import urllib.request; urllib.request.urlopen(\"http://localhost:8000/health\")' || exit 1" ]
+      # "hub healthcheck" in the Go image, the Python line in the other one
+      test: [ "CMD-SHELL", "hub healthcheck 2>/dev/null || python3 -c 'import urllib.request; urllib.request.urlopen(\"http://localhost:8000/health\")' 2>/dev/null || exit 1" ]
       interval: 30s
       timeout: 10s
       retries: 3

@@ -25,6 +25,11 @@ jobs:
             image: ghcr.io/frankandreas/family-hub/backend
             context: backend
             file: backend/Dockerfile
+          # The Go backend, next to the Python one for now (README_DOCKER.md, "Trying the Go backend")
+          - component: backend-go
+            image: ghcr.io/frankandreas/family-hub/backend-go
+            context: backend-go
+            file: backend-go/Dockerfile
           # From the repository root: the page uses the theme package in theme/
           - component: frontend
             image: ghcr.io/frankandreas/family-hub/frontend
