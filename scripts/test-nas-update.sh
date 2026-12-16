@@ -159,6 +159,14 @@ PATH=\${PATH#*:}    # without this folder
 exec rm "\$@"
 EOF
 chmod +x "$bin/rm"
+# Notes when the script has everything written to the disk
+cat > "$bin/sync" <<EOF
+#!/usr/bin/env bash
+echo sync >> "$tmp/calls"
+PATH=\${PATH#*:}
+exec sync "\$@"
+EOF
+chmod +x "$bin/sync"
 # The same for a script that runs in the container of the case full_disk, which has its docker elsewhere
 cp -a "$bin" "$bin-in-container"
 sed -i 's| docker="[^"]*"| docker=/usr/local/bin/docker|' "$bin-in-container/docker"
@@ -255,6 +263,10 @@ untouched() { same "signing key, photo cache, owners and modes are as before" "$
 restarts() { container backend '{{.Id}} {{.State.StartedAt}} {{.RestartCount}}'; }
 frontend_is() { same "the frontend runs the image $1" "$(container frontend '{{.Image}}')" "$(image_id "$run/$1")"; }
 copies() { find "$app/db-backups" -name 'undone-*.gz' | sort | tail -n 1; } # the newest of what a new version left
+synced_before_restore() { # a sync between the copy of the database (the last backup) and the first step that overwrites
+    awk '/docker run .*backup/ { copied = 1; synced = "no" } /^sync$/ { synced = "yes" }
+        copied && /^docker tag sha256/ { print synced; exit }' "$tmp/calls"
+}
 nothing_left() { same "no update is still open" "$(find "$app/db-backups" -name '*.txt' | wc -l)" 0; }
 backups() { find "$app/db-backups" -name 'hub-*.gz' | wc -l; }
 
@@ -557,9 +569,12 @@ cut_off_while_undoing() { # then someone starts the hub by hand: the old version
         compose restart frontend >/dev/null 2>&1
         same "cut at \"$at\", started by hand: people" "$(people)" "Admin Kaputt"
         "$tmp/add-person" Later
-        rm -f "$app"/db-backups/undone-*
         update
         same "the next night: exit code" "$code" 1
+        same "the copy is on the disk before anything is overwritten" "$(synced_before_restore)" yes
+        same "copies: one of each run" "$(find "$app/db-backups" -name 'undone-*.gz' | wc -l)" 2
+        says "the newest is $(copies)"
+        says "everything entered since"
         backend_is python
         same "people" "$(people)" "Admin Annika"
         says "$(copies)"
@@ -575,6 +590,9 @@ copy_of_a_damaged_database() { # no backup can be made of it: the file itself is
     name_image backend-go
     update "cut 1 compose restart"
     docker exec "$run-backend" sh -c 'echo "the rest of a transaction" > "${DATABASE_URL#sqlite:///}-journal"'
+    update "cut 1 -c cat "
+    same "cut while copying: exit code" "$code" 137
+    same "nothing that looks like a copy" "$(copies)" ""
     update
     same "exit code" "$code" 1
     says "rolled back to the previous version, which is healthy"
