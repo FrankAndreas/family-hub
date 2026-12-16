@@ -13,8 +13,8 @@ import (
 
 func wantLogin(t *testing.T, w *apitest.World, what, token string, want bool) {
 	t.Helper()
-	if p, ok := w.Auth.PersonForToken(t.Context(), token); ok != want || (p.ID != 0) != want {
-		t.Errorf("%s: %q %v, want %v", what, p.Name, ok, want)
+	if p, ok, err := w.Auth.PersonForToken(t.Context(), token); ok != want || (p.ID != 0) != want || err != nil {
+		t.Errorf("%s: %q %v %v, want %v", what, p.Name, ok, err, want)
 	}
 }
 
@@ -24,9 +24,9 @@ func TestALoginCountsOnlyForAnActivePersonWithThisVersion(t *testing.T) {
 	w.AddPerson(apitest.Person{Name: "Lena"})
 	w.Login("Lena")
 	token := w.Cookie(auth.SessionCookie)
-	lena, ok := w.Auth.PersonForToken(t.Context(), token)
-	if !ok || lena.Name != "Lena" {
-		t.Fatalf("%q %v", lena.Name, ok)
+	lena, ok, err := w.Auth.PersonForToken(t.Context(), token)
+	if !ok || lena.Name != "Lena" || err != nil {
+		t.Fatalf("%q %v %v", lena.Name, ok, err)
 	}
 	wantLogin(t, w, "no token", "", false)
 	w.Exec("UPDATE people SET active = 0 WHERE id = ?", lena.ID)
@@ -109,13 +109,14 @@ func TestOutside(t *testing.T) {
 	}
 }
 
-// A database that can't be read logs nobody in, and says so in the log.
-func TestNobodyIsLoggedInWithoutADatabase(t *testing.T) {
+// Nobody is let in, but nobody is told that their login is over either.
+func TestAnUnreadableDatabaseIsAnError(t *testing.T) {
 	w := apitest.New(t, nil)
 	w.Login(apitest.Admin)
 	w.Exec("DROP TABLE ended_logins")
-	wantLogin(t, w, "no table", w.Cookie(auth.SessionCookie), false)
-	if w.Logs() == "" {
-		t.Error("nothing is logged")
+	if p, ok, err := w.Auth.PersonForToken(t.Context(), w.Cookie(auth.SessionCookie)); ok || p.ID != 0 || err == nil {
+		t.Errorf("%q %v %v, want only an error", p.Name, ok, err)
 	}
+	// A token that is none needs no database
+	wantLogin(t, w, "nonsense", "nonsense", false)
 }

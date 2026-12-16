@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"fmt"
 	"log/slog"
 	"net/http"
 	"strconv"
@@ -58,44 +59,52 @@ func Outside(r *http.Request) bool {
 }
 
 // Person is who is asking, if anybody is logged in. From outside, audience is the app's own Access application; "" is
-// any of the hub's.
-func (a *Auth) Person(r *http.Request, audience string) (q.Person, bool) {
+// any of the hub's. An error means that it can't be told, which is never "not logged in": see PersonForToken.
+func (a *Auth) Person(r *http.Request, audience string) (q.Person, bool, error) {
+	ctx := r.Context()
 	if !Outside(r) {
-		return a.PersonForToken(r.Context(), Cookie(r, SessionCookie))
+		return a.PersonForToken(ctx, Cookie(r, SessionCookie))
 	}
 	// Cloudflare's keys may have to be fetched: before the database is asked, not while it is held
-	email, ok := a.Cloudflare.Email(r.Context(), r.Header.Get(CloudflareHeader), audience)
+	email, ok := a.Cloudflare.Email(ctx, r.Header.Get(CloudflareHeader), audience)
 	if !ok {
-		return q.Person{}, false
+		return q.Person{}, false, nil
 	}
-	return found(q.New(a.db).ActivePersonByEmail(r.Context(), sql.NullString{String: email, Valid: true}))
+	p, err := q.New(a.db).ActivePersonByEmail(ctx, sql.NullString{String: email, Valid: true})
+	return found(ctx, p, err)
 }
 
 // PersonForToken is the person a session token names, if it is ours, not expired, not logged out, not ended everywhere
-// and the person is active.
-func (a *Auth) PersonForToken(ctx context.Context, token string) (q.Person, bool) {
+// and the person is active. An error is a database that can't be read. Callers pass it on as a 500: the apps keep a
+// confirmed login for a while when the hub fails, but end it when they hear that it is invalid.
+func (a *Auth) PersonForToken(ctx context.Context, token string) (q.Person, bool, error) {
 	claims, ok := a.tokens.Claims(token, TypeSession)
 	if !ok {
-		return q.Person{}, false
+		return q.Person{}, false, nil
 	}
 	id, err := strconv.ParseInt(claims.Subject, 10, 64)
 	if err != nil {
-		return q.Person{}, false
+		return q.Person{}, false, nil
 	}
-	return found(q.New(a.db).PersonOfLogin(ctx, q.PersonOfLoginParams{
+	p, err := q.New(a.db).PersonOfLogin(ctx, q.PersonOfLoginParams{
 		ID: id, TokenVersion: claims.Version, Jti: claims.JTI,
-	}))
+	})
+	return found(ctx, p, err)
 }
 
-// found is the person a query found. One that failed logs nobody in.
-func found(p q.Person, err error) (q.Person, bool) {
-	if err == nil {
-		return p, true
+// found is what a query for one person says: the person, nobody, or that it failed.
+func found(ctx context.Context, p q.Person, err error) (q.Person, bool, error) {
+	switch {
+	case err == nil:
+		return p, true, nil
+	case errors.Is(err, sql.ErrNoRows):
+		return q.Person{}, false, nil
+	case ctx.Err() != nil:
+		// The request went away, whatever the driver calls that: no fault of the database, and not logged as one
+		// (apierr)
+		return q.Person{}, false, ctx.Err()
 	}
-	if !errors.Is(err, sql.ErrNoRows) && !errors.Is(err, context.Canceled) {
-		slog.Error("Who is asking can't be read from the database", "error", err)
-	}
-	return q.Person{}, false
+	return q.Person{}, false, fmt.Errorf("looking up who is asking: %w", err)
 }
 
 // manages tells whether the request has the manage cookie of this very login of p, whom its session cookie names: the

@@ -1,8 +1,11 @@
 package api_test
 
 import (
+	"context"
+	"net/http/httptest"
 	"regexp"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/frankandreas/family-hub/backend/internal/api"
@@ -115,6 +118,54 @@ func TestAnotherPersonsManageTokenManagesNothing(t *testing.T) {
 		if got := w.Call("POST", "/api/_test/manager", map[string]string{"name": "x"}); got.Status != c.status {
 			t.Errorf("person %d, version %d: %d %s, want %d", c.person, c.version, got.Status, got.Body, c.status)
 		}
+	}
+}
+
+// The apps' client keeps a confirmed login for an hour while the hub fails, but ends it when told it is invalid: a
+// database that can't be read must never say so.
+func TestAnUnreadableDatabaseIsNoMissingLogin(t *testing.T) {
+	for _, table := range []string{"people", "ended_logins"} {
+		w := apitest.New(t, apitest.Access)
+		api.AddTestRoutes(w.Handler)
+		w.AddPerson(apitest.Person{Name: "Mama", Parent: true, Email: "mama@example.ch"})
+		w.Login(apitest.Admin)
+		outside := apitest.Outside(w.CloudflareToken("mama@example.ch"))
+		w.Exec("ALTER TABLE " + table + " RENAME TO gone")
+		failed := func(what string, got *apitest.Response) {
+			t.Helper()
+			if got.Status != 500 || got.Detail() != "unexpected error occurred" || got.Header["Set-Cookie"] != nil {
+				t.Errorf("without %s, %s: %d %s, want 500", table, what, got.Status, got.Body)
+			}
+		}
+		failed("me at home", w.Get("/api/me"))
+		for _, who := range []string{"person", "manager", "parent"} {
+			failed(who, w.Call("POST", "/api/_test/"+who, map[string]string{"name": "x"}))
+		}
+		if table == "people" {
+			failed("me outside", w.Get("/api/me", outside))
+			failed("a manager's route outside", w.Call("POST", "/api/_test/manager", `{"`, outside))
+		}
+		if logged := w.Logs(); !strings.Contains(logged, "no such table") || strings.Contains(logged, "@example.ch") {
+			t.Errorf("logged %q, want the fault without the address", logged)
+		}
+		// What is refused without the database stays so
+		w.Device().Get("/api/me").Want(401, "not_logged_in")
+		w.Get("/api/me", apitest.Outside("nonsense")).Want(401, "not_logged_in")
+	}
+}
+
+// Somebody who left the page while it loaded is no fault of the database.
+func TestARequestThatWentAwayIsNoFault(t *testing.T) {
+	w := apitest.New(t, nil)
+	w.Login(apitest.Admin)
+	ctx, leave := context.WithCancel(t.Context())
+	leave()
+	r := httptest.NewRequestWithContext(ctx, "GET", "/api/me", nil)
+	r.Header.Set("Cookie", auth.SessionCookie+"="+w.Cookie(auth.SessionCookie))
+	rec := httptest.NewRecorder()
+	w.Handler.ServeHTTP(rec, r)
+	if rec.Code != 500 || w.Logs() != "" {
+		t.Errorf("%d, logged %q; want 500 and nothing", rec.Code, w.Logs())
 	}
 }
 

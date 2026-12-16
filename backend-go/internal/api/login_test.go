@@ -171,8 +171,8 @@ func TestALoginInUseIsRenewed(t *testing.T) {
 	if err := w.Auth.EndLogin(t.Context(), session.Value); err != nil {
 		t.Fatal(err)
 	}
-	if _, ok := w.Auth.PersonForToken(t.Context(), old); ok {
-		t.Error("the older copy still counts")
+	if _, ok, err := w.Auth.PersonForToken(t.Context(), old); ok || err != nil {
+		t.Errorf("the older copy: %v %v, want no login", ok, err)
 	}
 }
 
