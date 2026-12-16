@@ -85,6 +85,8 @@ type MePatch struct {
 	Color    opt.Of[string] `json:"color,omitzero" nullable:"true" pattern:"^#[0-9a-fA-F]{6}$"`
 }
 
+// The address pattern below stands in four tags (struct tags can't share a constant): TileIn's and TilePatch's local and
+// remote address. Change them all together.
 // An app's address is https only; http only for a development server on this machine. Its key is lowercase letters, digits
 // and dashes, starting with a letter. Its audience is Cloudflare Access's Application Audience (AUD) tag.
 

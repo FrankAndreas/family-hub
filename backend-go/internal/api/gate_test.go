@@ -264,6 +264,18 @@ func TestNoRedirectFromOutside(t *testing.T) {
 	}
 	w, _ := chat(t, env)
 	wantText(t, w.Get(gate, page, apitest.Tunnel), 401, "Nicht angemeldet.")
+
+	// Whoever is let in by Cloudflare isn't sent through the hub, though their hub cookie is in its last week
+	start := time.Now().Truncate(time.Second)
+	w.SetNow(start)
+	mama := w.AddPerson(apitest.Person{Name: "Mama", Parent: true, Email: "mama@example.ch"})
+	w.Exec("INSERT INTO tile_access (tile_id, person_id) SELECT id, ? FROM tiles", mama.ID)
+	w.Login("Mama")
+	w.SetNow(start.Add(auth.TokenLifetime - 7*24*time.Hour + time.Minute))
+	got := w.Get(gate, page, apitest.Outside(w.CloudflareToken("mama@example.ch")))
+	if got.Status != 200 || got.Header.Get("Location") != "" || got.SetCookie(auth.RenewMarkerCookie) != "" {
+		t.Errorf("%d %v, want 200 without a redirect or a mark", got.Status, got.Header)
+	}
 }
 
 func TestNextStaysOnTheChat(t *testing.T) {
