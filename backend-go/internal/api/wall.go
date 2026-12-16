@@ -2,7 +2,11 @@ package api
 
 import (
 	"context"
+	"errors"
+	"io/fs"
 	"net/http"
+	"os"
+	"strconv"
 	"strings"
 
 	"github.com/danielgtaylor/huma/v2"
@@ -70,6 +74,27 @@ type saveWallSettingsInput struct{ Body WallSettings }
 
 type wallConfigOutput struct{ Body WallConfig }
 
+// wallAnswer is the weather or the events, with the values as the other server sent them.
+type wallAnswer struct{ Body any }
+
+// WallPhotos are the photos of the frame, in random order, by ids that tell nothing of their names.
+type WallPhotos struct {
+	IDs []string `json:"ids"`
+}
+
+type wallPhotosOutput struct{ Body WallPhotos }
+
+type wallPhotoInput struct {
+	Photo string `path:"photo"`
+}
+
+type wallPhotoOutput struct {
+	ContentType   string `header:"Content-Type"`
+	ContentLength string `header:"Content-Length"`
+	CacheControl  string `header:"Cache-Control"`
+	Body          []byte
+}
+
 func wallSettings(s wall.Settings) WallSettings {
 	return WallSettings{
 		WallTimings: WallTimings{
@@ -110,7 +135,6 @@ func slicesContain(list []string, s string) bool {
 }
 
 // registerWall adds what the wall's screen reads, at home and under the hub's names, and the parents' settings for it.
-// Weather, events and photos aren't there yet: they answer as when nothing is configured.
 func (s *server) registerWall() {
 	register(s, parent, huma.Operation{
 		OperationID: "wall-settings", Method: http.MethodGet, Path: "/api/wall/settings",
@@ -158,17 +182,61 @@ func (s *server) registerWall() {
 		}}, nil
 	})
 
-	// The rest are Task 9's; until then each answers its "nothing there" behind the guard
-	for _, missing := range []struct{ id, path, code string }{
-		{"wall-weather", "/api/wall/weather", "no_weather"},
-		{"wall-events", "/api/wall/events", "no_events"},
-		{"wall-photos", "/api/wall/photos", "no_photos"},
-		{"wall-photo", "/api/wall/photos/{photo}", "photo_not_found"},
-	} {
-		register(s, atWall, huma.Operation{
-			OperationID: missing.id, Method: http.MethodGet, Path: missing.path,
-		}, func(context.Context, *struct{}) (*struct{}, error) {
-			return nil, apierr.New(http.StatusNotFound, missing.code, nil)
-		})
-	}
+	register(s, atWall, huma.Operation{
+		OperationID: "wall-weather", Method: http.MethodGet, Path: "/api/wall/weather",
+	}, func(ctx context.Context, _ *struct{}) (*wallAnswer, error) {
+		// Read before Open-Meteo is asked: the database isn't held meanwhile
+		found, err := wall.Load(ctx, s.DB)
+		if err != nil {
+			return nil, err
+		}
+		if found.Latitude != nil && found.Longitude != nil {
+			if answer, ok := s.Weather.Now(ctx, *found.Latitude, *found.Longitude); ok {
+				return &wallAnswer{answer}, nil
+			}
+		}
+		return nil, apierr.New(http.StatusNotFound, "no_weather", nil)
+	})
+
+	register(s, atWall, huma.Operation{
+		OperationID: "wall-events", Method: http.MethodGet, Path: "/api/wall/events",
+	}, func(ctx context.Context, _ *struct{}) (*wallAnswer, error) {
+		answer, ok := s.Events.Days(ctx)
+		if !ok {
+			return nil, apierr.New(http.StatusNotFound, "no_events", nil)
+		}
+		return &wallAnswer{answer}, nil
+	})
+
+	register(s, atWall, huma.Operation{
+		OperationID: "wall-photos", Method: http.MethodGet, Path: "/api/wall/photos",
+	}, func(ctx context.Context, _ *struct{}) (*wallPhotosOutput, error) {
+		ids, ok := s.Photos.IDs(ctx)
+		if !ok {
+			return nil, apierr.New(http.StatusNotFound, "no_photos", nil)
+		}
+		return &wallPhotosOutput{WallPhotos{ids}}, nil
+	})
+
+	register(s, atWall, huma.Operation{
+		OperationID: "wall-photo", Method: http.MethodGet, Path: "/api/wall/photos/{photo}",
+	}, func(ctx context.Context, in *wallPhotoInput) (*wallPhotoOutput, error) {
+		notFound := apierr.New(http.StatusNotFound, "photo_not_found", nil)
+		path, ok := s.Photos.Scaled(ctx, in.Photo)
+		if !ok {
+			return nil, notFound
+		}
+		content, err := os.ReadFile(path)
+		if errors.Is(err, fs.ErrNotExist) {
+			// The cache was emptied just now
+			return nil, notFound
+		}
+		if err != nil {
+			return nil, err
+		}
+		return &wallPhotoOutput{
+			ContentType: "image/jpeg", ContentLength: strconv.Itoa(len(content)),
+			CacheControl: "public, max-age=86400", Body: content,
+		}, nil
+	})
 }

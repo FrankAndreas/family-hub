@@ -11,6 +11,7 @@ import (
 	"database/sql"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"log/slog"
 	"math/big"
 	"net/http"
@@ -37,6 +38,7 @@ import (
 	"github.com/frankandreas/family-hub/backend/internal/mailer"
 	"github.com/frankandreas/family-hub/backend/internal/pins"
 	"github.com/frankandreas/family-hub/backend/internal/pytext"
+	"github.com/frankandreas/family-hub/backend/internal/wall"
 )
 
 // The parent every test starts with, and the PIN of everybody added without one.
@@ -92,6 +94,9 @@ type World struct {
 	Auth     *auth.Auth
 	Pins     *pins.Pins
 	Mailer   *mailer.Mailer
+	Weather  *wall.Weather
+	Events   *wall.Events
+	Photos   *wall.Photos
 	Handler  http.Handler
 
 	t    *testing.T
@@ -147,8 +152,15 @@ func New(t *testing.T, env map[string]string) *World {
 	w.Pins = pins.New(w.DB, w.Now, pinCost)
 	w.Mailer = mailer.New(settings)
 	w.Mailer.Send = w.TakeMail
+	w.Weather = wall.NewWeather()
+	w.Weather.Fetch = func(context.Context, string) ([]byte, error) {
+		return nil, errors.New("the tests don't ask Open-Meteo")
+	}
+	w.Events = wall.NewEvents(settings.PlannerURL)
+	w.Photos = wall.NewPhotos(settings.PhotoDir, settings.DataDir)
 	w.Handler = api.New(api.Deps{
 		DB: w.DB, Settings: settings, Key: w.Key, Auth: w.Auth, Pins: w.Pins, Mailer: w.Mailer, Now: w.Now,
+		Weather: w.Weather, Events: w.Events, Photos: w.Photos,
 	})
 	w.browser = w.Device()
 	return w

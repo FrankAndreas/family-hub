@@ -29,6 +29,7 @@ import (
 	"github.com/frankandreas/family-hub/backend/internal/links"
 	"github.com/frankandreas/family-hub/backend/internal/mailer"
 	"github.com/frankandreas/family-hub/backend/internal/pins"
+	"github.com/frankandreas/family-hub/go/pictures"
 )
 
 func main() {
@@ -77,6 +78,10 @@ func serve(ctx context.Context, args []string) error {
 		return err
 	}
 	settings.LogSummary()
+	// libvips, for the wall's photos: one thread and no cache of its own, as the NAS has little memory
+	if err := pictures.Start(); err != nil {
+		return err
+	}
 	conn, err := db.Open(settings.DatabaseURL)
 	if err != nil {
 		return err
