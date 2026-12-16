@@ -44,10 +44,15 @@ func Restore(url, src string, in io.Reader) error {
 	if err := check(copyPath); err != nil {
 		return fmt.Errorf("restore: the backup can't be used: %w", err)
 	}
+	// Copied before SQLite opens the database: it removes a journal or log it can't use
+	aside := filepath.Join(tmp, "aside")
+	if err := copyCompanions(aside, path); err != nil {
+		return fmt.Errorf("restore: %w", err)
+	}
 	err = copyInto(url, copyPath)
 	if isDamage(err) {
 		// The backup was read as a whole above: the damage is the database's
-		err = replaceDamaged(url, path, copyPath)
+		err = replaceDamaged(url, path, copyPath, aside)
 	}
 	if err != nil {
 		return fmt.Errorf("restore: %w", err)
@@ -155,38 +160,66 @@ func isDamage(err error) bool {
 }
 
 // replaceDamaged empties the database's file at path, which SQLite can't read, and restores the backup into it. A copy of
-// the damaged file stays beside it, and goes back into the file if the restore fails.
-func replaceDamaged(url, path, backup string) error {
+// the damaged file stays beside it, with its journal and log, which a repair may need: their copies are beside the name
+// aside. All go back if the restore fails.
+func replaceDamaged(url, path, backup, aside string) error {
 	// Opened for writing first: without the permission nothing is touched
 	f, err := os.OpenFile(path, os.O_RDWR, 0)
 	if err != nil {
 		return err
 	}
 	defer f.Close()
+	// SQLite finds them by these names beside the copy, too
 	kept := path + ".damaged-" + time.Now().Format("20060102-150405")
-	if err := save(kept, f); err != nil {
+	if err := errors.Join(save(kept, f), copyCompanions(kept, aside)); err != nil {
 		return fmt.Errorf("keeping a copy of the damaged database: %w", err)
 	}
 	slog.Warn("The database is damaged and gets replaced; a copy is kept", "copy", kept)
 	// They belong to the damaged content: SQLite would apply them to the new one
-	for _, suffix := range []string{"-journal", "-wal", "-shm"} {
-		if err := os.Remove(path + suffix); err != nil && !errors.Is(err, os.ErrNotExist) {
-			return err
-		}
+	if err := removeCompanions(path); err != nil {
+		return err
 	}
 	if err := f.Truncate(0); err != nil {
 		return err
 	}
 	if err := copyInto(url, backup); err != nil {
 		// An empty file would start as a new hub
-		return errors.Join(err, putBack(f, kept))
+		return errors.Join(err, putBack(f, path, kept))
 	}
 	return nil
 }
 
-// putBack makes the content of the file at path that of f again.
-func putBack(f *os.File, path string) error {
-	from, err := os.Open(path)
+// removeCompanions removes the files SQLite keeps beside the database at path.
+func removeCompanions(path string) error {
+	for _, suffix := range []string{"-journal", "-wal", "-shm"} {
+		if err := os.Remove(path + suffix); err != nil && !errors.Is(err, os.ErrNotExist) {
+			return err
+		}
+	}
+	return nil
+}
+
+// copyCompanions copies the journal and the log of the database at src, those there are, to the same names beside dest. The
+// -shm isn't needed: SQLite makes it from the log.
+func copyCompanions(dest, src string) error {
+	for _, suffix := range []string{"-journal", "-wal"} {
+		from, err := os.Open(src + suffix)
+		if errors.Is(err, os.ErrNotExist) {
+			continue
+		}
+		if err != nil {
+			return err
+		}
+		if err := errors.Join(save(dest+suffix, from), from.Close()); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// putBack makes the database at path, which f has open, what it was when the copy kept was made.
+func putBack(f *os.File, path, kept string) error {
+	from, err := os.Open(kept)
 	if err != nil {
 		return err
 	}
@@ -197,6 +230,16 @@ func putBack(f *os.File, path string) error {
 	if _, err := f.Seek(0, io.SeekStart); err != nil {
 		return err
 	}
-	_, err = io.Copy(f, from)
-	return err
+	if _, err := io.Copy(f, from); err != nil {
+		return err
+	}
+	// The caller may start the hub next, and the power may fail: the content must be on the disk, not only on its way
+	if err := f.Sync(); err != nil {
+		return err
+	}
+	// What the failed restore may have left belongs to its own content
+	if err := removeCompanions(path); err != nil {
+		return err
+	}
+	return copyCompanions(path, kept)
 }
