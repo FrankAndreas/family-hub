@@ -40,7 +40,8 @@ func (s *server) onlyKnownKeys(ctx huma.Context, next func(huma.Context)) {
 
 // saysJSON tells whether this Content-Type is JSON: application/json or application/<any>+json, as FastAPI has it.
 func saysJSON(contentType string) bool {
-	// A type with a parameter that can't be read is still that type
+	// A type with one parameter that can't be read is still that type. With one named twice, with two values, it is
+	// none here (so a 422), where Python takes it
 	kind, _, _ := mime.ParseMediaType(contentType)
 	return kind == "application/json" || strings.HasPrefix(kind, "application/") && strings.HasSuffix(kind, "+json")
 }
