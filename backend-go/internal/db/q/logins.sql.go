@@ -15,14 +15,15 @@ const dropEndedLogins = `-- name: DropEndedLogins :exec
 DELETE FROM ended_logins WHERE expires_at < ?
 `
 
-// Those whose token has run out by now.
+// Those of which every token has run out by now.
 func (q *Queries) DropEndedLogins(ctx context.Context, expiresAt stored.Time) error {
 	_, err := q.db.ExecContext(ctx, dropEndedLogins, expiresAt)
 	return err
 }
 
 const endLogin = `-- name: EndLogin :exec
-INSERT INTO ended_logins (jti, expires_at) VALUES (?, ?) ON CONFLICT (jti) DO NOTHING
+INSERT INTO ended_logins (jti, expires_at) VALUES (?, ?)
+ON CONFLICT (jti) DO UPDATE SET expires_at = max(ended_logins.expires_at, excluded.expires_at)
 `
 
 type EndLoginParams struct {
@@ -30,6 +31,7 @@ type EndLoginParams struct {
 	ExpiresAt stored.Time
 }
 
+// Ended before: the later of the two times counts.
 func (q *Queries) EndLogin(ctx context.Context, arg EndLoginParams) error {
 	_, err := q.db.ExecContext(ctx, endLogin, arg.Jti, arg.ExpiresAt)
 	return err
