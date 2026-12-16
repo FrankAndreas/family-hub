@@ -43,6 +43,7 @@ type server struct {
 	Deps
 	api    huma.API
 	people *family.People
+	tiles  *family.Tiles
 }
 
 // handler is what New returns; the tests read the routes from its server.
@@ -69,12 +70,17 @@ func New(deps Deps) http.Handler {
 	s := &server{
 		Deps: deps, api: humago.New(mux, newConfig()),
 		people: family.New(deps.DB, deps.Settings, deps.Pins, deps.Mailer, deps.Now),
+		tiles:  family.NewTiles(deps.DB),
 	}
 	s.api.UseMiddleware(s.Auth.Guards(s.api).RequireAppHeader, keepRequest, s.onlyKnownKeys)
 	s.registerHealth()
 	s.registerLogin()
 	s.registerPeople()
 	s.registerKeys()
+	s.registerTiles()
+	s.registerSession()
+	s.registerApps()
+	s.registerGate()
 	return &handler{unrouted(mux), s}
 }
 

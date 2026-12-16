@@ -17,6 +17,7 @@ import (
 	"github.com/frankandreas/family-hub/backend/internal/apitest"
 	"github.com/frankandreas/family-hub/backend/internal/auth"
 	"github.com/frankandreas/family-hub/backend/internal/config"
+	"github.com/frankandreas/family-hub/backend/internal/db/q"
 )
 
 // Parents manage the family's people in one place: names, e-mail addresses, PINs, roles; each parent only themselves
@@ -371,6 +372,7 @@ func TestSessionCookieAloneCantManage(t *testing.T) {
 	w.Get("/api/people").Want(403, "login_again")
 	w.Call("PATCH", "/api/me", map[string]any{"color": "#112233"}).Want(403, "login_again")
 	w.Get("/api/me").Want(200, "")
+	w.Get("/api/tiles").Want(200, "")
 }
 
 func TestManageCookieOfAnotherLoginIsRefused(t *testing.T) {
@@ -419,11 +421,17 @@ func TestManagingOnlyAtHome(t *testing.T) {
 		{"PUT /api/people/2/pin", map[string]any{"pin": "1111"}},
 		{"DELETE /api/people/2", nil},
 		{"PUT /api/me/pin", map[string]any{"old_pin": "5678", "pin": "1111"}},
+		{"GET /api/tiles/manage", nil},
+		{"POST /api/tiles", map[string]any{"name": "X", "local_url": "https://x.example.ch"}},
+		{"PATCH /api/tiles/1", map[string]any{"name": "X"}},
+		{"DELETE /api/tiles/1", nil},
+		{"PUT /api/tiles/order", []int{}},
 	} {
 		method, path, _ := strings.Cut(c.request, " ")
 		w.Call(method, path, c.body, outside).Want(403, "manage_at_home_only")
 	}
-	// One's own settings still work outside; there is no hub login to renew
+	// Using the apps and one's own settings still works outside; there is no hub login to renew
+	w.Get("/api/tiles", outside).Want(200, "")
 	got := w.Call("PATCH", "/api/me", map[string]any{"language": "en"}, outside)
 	if got.Status != 200 || got.JSON()["language"] != "en" || got.JSON()["at_home"] != false || got.Header["Set-Cookie"] != nil {
 		t.Errorf("%d %s, cookies %q", got.Status, got.Body, got.Header["Set-Cookie"])
@@ -453,15 +461,22 @@ func TestManagingPeopleFromOutsideNeedsCloudflare(t *testing.T) {
 }
 
 // "Not sent", null and a value in each field, as Python answers them (testdata/dump_patches.py).
-func TestNullAndMissingInAPatch(t *testing.T) {
-	raw, err := os.ReadFile("testdata/patches.json")
+func TestNullAndMissingInAPatch(t *testing.T) { wantPythonsAnswers(t, "testdata/patches.json") }
+
+func TestNullAndMissingInATilePatch(t *testing.T) {
+	wantPythonsAnswers(t, "testdata/tile_patches.json")
+}
+
+func wantPythonsAnswers(t *testing.T, file string) {
+	t.Helper()
+	raw, err := os.ReadFile(file)
 	if err != nil {
 		t.Fatal(err)
 	}
 	var cases []struct {
 		Request string
 		Before  map[string]any
-		Body    map[string]any
+		Body    json.RawMessage
 		Status  int
 		Answer  map[string]any
 	}
@@ -475,14 +490,17 @@ func TestNullAndMissingInAPatch(t *testing.T) {
 		w := apitest.New(t, nil)
 		w.AddPerson(apitest.Person{Name: "Lena"})
 		w.Exec("UPDATE people SET color = '#112233', language = 'en', theme = 'light', email = lower(name) || '@example.org'")
+		w.Exec(`INSERT INTO tiles VALUES (1, 'Budget', 'B', 'https://budget.local.example.ch', 'https://budget.example.ch', 0,
+			'budget', 1, ?)`, strings.Repeat("a", 64))
+		w.Exec("INSERT INTO tile_access VALUES (1, 2, '2026-11-06 08:00:30.123456', '2026-11-06 08:00:30.123456')")
 		method, path, _ := strings.Cut(c.Request, " ")
 		for column, value := range c.Before {
 			w.Exec("UPDATE people SET "+column+" = ? WHERE ? = '/api/people/' || id", value, path)
 		}
 		w.Login(apitest.Admin)
-		got := w.Call(method, path, c.Body)
+		got := w.Call(method, path, string(c.Body))
 		if got.Status != c.Status || c.Answer != nil && !reflect.DeepEqual(got.JSON(), c.Answer) {
-			t.Errorf("%s %v after %v: %d %s\nwant %d %v", c.Request, c.Body, c.Before, got.Status, got.Body, c.Status, c.Answer)
+			t.Errorf("%s %s after %v: %d %s\nwant %d %v", c.Request, c.Body, c.Before, got.Status, got.Body, c.Status, c.Answer)
 		}
 	}
 }
@@ -522,9 +540,14 @@ func TestAParentWhoIsNoneAnyMoreChangesNothing(t *testing.T) {
 			{"POST", "/api/people", `{"name": "Tim", "pin": "1111"}`},
 			{"PATCH", "/api/people/2", `{"name": "Tim"}`},
 			{"PUT", "/api/people/2/pin", `{"pin": "1111"}`},
+			{"POST", "/api/tiles", `{"name": "Essen", "local_url": "https://essen.local.example.ch"}`},
+			{"PATCH", "/api/tiles/1", `{"name": "Essen"}`},
+			{"PUT", "/api/tiles/order", `[2, 1]`},
 		} {
 			w := apitest.New(t, nil)
 			lena := w.AddPerson(apitest.Person{Name: "Lena"})
+			w.AddTile(apitest.Tile{Key: "budget"})
+			w.AddTile(apitest.Tile{Key: "chat"})
 			w.Login(apitest.Admin)
 			callMeanwhile(w.Browser(), change.method, change.path, change.body, func() { w.Exec(c.meanwhile) }).
 				Want(c.status, c.code)
@@ -532,6 +555,10 @@ func TestAParentWhoIsNoneAnyMoreChangesNothing(t *testing.T) {
 			if err := w.DB.QueryRow("SELECT count(*) FROM people WHERE id > 1").Scan(&people); err != nil || people != 1 ||
 				!reflect.DeepEqual(w.Person("Lena"), lena) {
 				t.Errorf("%s, %s: something changed (%v)", c.meanwhile, change.path, err)
+			}
+			tiles, err := q.New(w.DB).Tiles(t.Context())
+			if err != nil || len(tiles) != 2 || tiles[0].Name != "Budget" || tiles[1].Name != "Chat" {
+				t.Errorf("%s, %s: the tiles are %+v (%v)", c.meanwhile, change.path, tiles, err)
 			}
 		}
 	}

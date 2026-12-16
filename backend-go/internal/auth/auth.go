@@ -29,6 +29,11 @@ const (
 // so only a month without opening the hub ends it.
 const renewAfter = 24 * time.Hour
 
+// renewHint: in its last week a hub login tells the app to send the browser through the hub once, which renews it
+// (Renew): a login in use doesn't run out, also for someone who only ever opens an app (app integration review
+// 2026-11-07).
+const renewHint = 7 * 24 * time.Hour
+
 // Auth says who is asking: at home the hub's own login (the cookies), outside Cloudflare Access. A request through the
 // tunnel gets nothing for the hub's cookie, and one at home nothing for Cloudflare's token.
 type Auth struct {
@@ -166,6 +171,15 @@ func (a *Auth) Reissue(r *http.Request, w http.Header, p q.Person) {
 		a.reissue(r, w, p, session)
 	}
 }
+
+// EndsSoon tells whether this session token is in its last week.
+func (a *Auth) EndsSoon(token string) bool {
+	claims, ok := a.tokens.Claims(token, TypeSession)
+	return ok && claims.Expires.Sub(a.now()) < renewHint
+}
+
+// MarkRenewal notes in the browser that it was sent through the hub to renew its login. w is the answer's header.
+func (a *Auth) MarkRenewal(w http.Header) { setCookie(w, a.cookies.RenewMarker()) }
 
 func (a *Auth) atHome(r *http.Request) (Claims, bool) {
 	if Outside(r) {
