@@ -131,6 +131,11 @@ case "$fault:$called" in
         cat >/dev/null
         for folder in db-backups logs; do head -c 1000000 /dev/zero > "$PWD/$folder/filler"; done 2>/dev/null
         exit 1 ;;
+    # A new image comes with the pull: "publishes <image> <name>"
+    publishes*" pull --quiet "*) exec "$docker" tag "$count" "$pattern" ;;
+    # Every copy of the database is cut off without an error, once the new version may have started
+    copies-cut:"docker run "*)
+        if [ -e "$PWD/db-backups/UPDATE-STARTED.txt" ]; then (real "$@") | head -c 5000; exit 0; fi ;;
     # The images are only on this machine
     *" pull --quiet "*) exit 0 ;;
     # Would remove other projects' images as well
@@ -146,6 +151,14 @@ real "$@"
 EOF
 chmod +x "$bin/docker"
 [ -z "${COMPOSE_V1:-}" ] || ln -s docker "$bin/docker-compose"
+# A folder nothing can be removed from, when the update is over
+cat > "$bin/rm" <<EOF
+#!/usr/bin/env bash
+if [ "\$(cat "$tmp/fault" 2>/dev/null)" = marker-stays ] && [[ "\$*" == *UPDATE-* ]]; then echo "made to fail" >&2; exit 1; fi
+PATH=\${PATH#*:}    # without this folder
+exec rm "\$@"
+EOF
+chmod +x "$bin/rm"
 # The same for a script that runs in the container of the case full_disk, which has its docker elsewhere
 cp -a "$bin" "$bin-in-container"
 sed -i 's| docker="[^"]*"| docker=/usr/local/bin/docker|' "$bin-in-container/docker"
@@ -182,11 +195,15 @@ people() { # the names on the login page, through nginx: its answer also proves 
     done
     echo "(no answer)"
 }
-people_stored() { # in the database's file, without any backend
+people_in() { # <a backup>
+    gunzip -c "$1" > "$tmp/copy.db"
+    people_stored "$tmp/copy.db"
+}
+people_stored() { # in the database's file (or the one given), without any backend
     python3 -c '
 import sqlite3, sys
 print(*(name for name, in sqlite3.connect(f"file:{sys.argv[1]}?mode=ro", uri=True).execute("SELECT name FROM people ORDER BY name")))
-' "$app/data/hub.db"
+' "${1:-$app/data/hub.db}"
 }
 name_image() { sed -i "s|image: $run/backend.*|image: $run/$1:latest|" "$app/compose.yaml"; } # in the compose file
 publish() { docker tag "$run/$1" "$run/$2:latest"; } # <image> <name>: the name stands for this image now
@@ -237,6 +254,7 @@ backend_is() { same "the backend runs the image $1" "$(container backend '{{.Ima
 untouched() { same "signing key, photo cache, owners and modes are as before" "$(owned)" "$others"; }
 restarts() { container backend '{{.Id}} {{.State.StartedAt}} {{.RestartCount}}'; }
 frontend_is() { same "the frontend runs the image $1" "$(container frontend '{{.Image}}')" "$(image_id "$run/$1")"; }
+copies() { find "$app/db-backups" -name 'undone-*.gz' | sort | tail -n 1; } # the newest of what a new version left
 nothing_left() { same "no update is still open" "$(find "$app/db-backups" -name '*.txt' | wc -l)" 0; }
 backups() { find "$app/db-backups" -name 'hub-*.gz' | wc -l; }
 
@@ -272,6 +290,8 @@ python_to_broken_go() {
     backend_is python
     same "people, with the old name" "$(people)" "Admin Annika Late"
     same "people in the file" "$(people_stored)" "Admin Annika Late"
+    says "$(copies)"
+    same "people in the copy of what the new version left" "$(people_in "$(copies)")" "Admin Kaputt Late"
     untouched
     # The same broken image is still published the next night: undone again, nothing lost
     "$tmp/add-person" Next
@@ -452,11 +472,12 @@ cut_off_update() { # later, and in each step of the rollback: the next run finis
         name_image backend-go
         update "cut $at"
         same "cut at \"$at\": exit code" "$code" 137
-        # A fixed version is there by now: it must not take the changed database
-        publish go backend-go
-        update
+        # A fixed version is published by now: it must not take the changed database
+        update "publishes $run/go $run/backend-go:latest"
         same "the next night: exit code" "$code" 1
         says "cut off"
+        says "$(copies)"
+        same "people in the copy" "$(people_in "$(copies)")" "Admin Kaputt"
         backend_is python
         same "people, with the old name" "$(people)" "Admin Annika"
         untouched
@@ -505,6 +526,129 @@ cut_off_but_healthy() { # the new version had only not been waited for
     same "people" "$(people)" "Admin Annika Later"
     untouched
     nothing_left
+}
+
+cut_off_and_stopped_later() { # healthy for a day, then the NAS stops it: a day's entries must not be thrown away
+    start python backend
+    name_image backend-go
+    update "cut 1 compose restart"
+    compose restart frontend >/dev/null 2>&1
+    people >/dev/null
+    "$tmp/add-person" Later
+    docker stop "$run-backend" "$run-frontend" >/dev/null
+    update
+    same "exit code" "$code" 0
+    says "the update had succeeded"
+    backend_is go
+    same "people" "$(people)" "Admin Annika Later"
+    untouched
+    nothing_left
+}
+
+cut_off_while_undoing() { # then someone starts the hub by hand: the old version runs on the changed database
+    local at
+    for at in "1 docker tag sha256.*latest" "1 hub restore"; do
+        start python backend
+        publish go-rename backend-go
+        name_image backend-go
+        update "cut $at"
+        publish python backend-go    # at the tag it was cut just before it
+        compose up -d >/dev/null 2>&1
+        compose restart frontend >/dev/null 2>&1
+        same "cut at \"$at\", started by hand: people" "$(people)" "Admin Kaputt"
+        "$tmp/add-person" Later
+        rm -f "$app"/db-backups/undone-*
+        update
+        same "the next night: exit code" "$code" 1
+        backend_is python
+        same "people" "$(people)" "Admin Annika"
+        says "$(copies)"
+        same "people in the copy" "$(people_in "$(copies)")" "Admin Kaputt Later"
+        untouched
+        nothing_left
+    done
+}
+
+copy_of_a_damaged_database() { # no backup can be made of it: the file itself is kept
+    start python backend
+    publish go-wreck backend-go
+    name_image backend-go
+    update "cut 1 compose restart"
+    docker exec "$run-backend" sh -c 'echo "the rest of a transaction" > "${DATABASE_URL#sqlite:///}-journal"'
+    update
+    same "exit code" "$code" 1
+    says "rolled back to the previous version, which is healthy"
+    says "$(copies)"
+    same "the copy" "$(gunzip -c "$app"/db-backups/undone-*.raw.gz | sha256sum)" "$(sha256sum < "$(find "$app/data" -name 'hub.db.damaged-*')")"
+    same "the copy of what belongs to it" "$(gunzip -c "$app"/db-backups/undone-*.raw-journal.gz)" "the rest of a transaction"
+    same "people" "$(people)" "Admin Annika"
+}
+
+no_copy_possible() {
+    start python backend
+    publish go-rename backend-go
+    name_image backend-go
+    update "cut 1 compose restart"
+    update copies-cut
+    same "exit code" "$code" 1
+    says "THE ROLLBACK FAILED TOO"
+    says "$(find "$app/db-backups" -name 'hub-*.gz')"
+    same "nothing is overwritten" "$(people_stored)" "Admin Kaputt"
+    same "nothing that looks like a copy" "$(copies)" ""
+    update
+    same "the next night: exit code" "$code" 1
+    says "nothing is updated"
+    # Within one run the database is minutes old: the family's login is worth more than the copy
+    start python backend
+    publish go-rename backend-go
+    name_image backend-go
+    update copies-cut
+    same "within one run: exit code" "$code" 1
+    says "rolled back to the previous version, which is healthy"
+    says "couldn't be copied"
+    same "within one run: people" "$(people)" "Admin Annika"
+}
+
+cut_off_frontend_update() {
+    local at
+    for at in "1 compose up" "1 docker exec .*wget"; do
+        start go backend-go
+        publish frontend-two frontend
+        update "cut $at"
+        update
+        same "cut at \"$at\", the next night: exit code" "$code" 0
+        says "the update had succeeded"
+        same "it isn't installed a second time" "$(grep -c "Updating:" "$tmp/output")" 0
+        frontend_is frontend-two
+        same "people" "$(people)" "Admin Annika"
+        nothing_left
+    done
+    # Someone has put the old name back
+    start go backend-go
+    publish frontend-two frontend
+    update "cut 1 compose up"
+    docker tag "$run/frontend:previous" "$run/frontend:latest"
+    update
+    same "the old one by hand: exit code" "$code" 0
+    says "the version from before runs and is healthy"
+    nothing_left
+}
+
+marker_that_stays() {
+    start python backend
+    name_image backend-go
+    update marker-stays
+    same "exit code" "$code" 1
+    says "UPDATE-STARTED.txt can't be removed"
+    backend_is go
+    update
+    same "the next night: exit code" "$code" 0
+    nothing_left
+}
+
+help_text() {
+    bash "$script" --help > "$tmp/output"
+    same "the last line" "$(tail -n 1 "$tmp/output" | cut -c1-22)" "# See README_DOCKER.md"
 }
 
 cut_off_without_the_backup() {
@@ -669,6 +813,20 @@ stale_lock() {
     update
     same "another program's: exit code" "$code" 0
     says "Taking over the lock"
+    # The script before this one is still running
+    mkdir "$app/.update.lock" "$tmp/older"
+    echo 'sleep 60; exit' > "$tmp/older/nas-update.sh"
+    bash "$tmp/older/nas-update.sh" &
+    local older=$!
+    echo $older > "$app/.update.lock/pid"
+    update
+    same "an older script's that runs: exit code" "$code" 1
+    says "Another update is running"
+    same "its lock is still there" "$(cat "$app/.update.lock/pid")" "$older"
+    kill $older
+    wait $older 2>/dev/null || true
+    update
+    same "an older script's that ended: exit code" "$code" 0
     same "no lock is left" "$(find "$app" -maxdepth 1 -name '.update.lock*' | wc -l)" 0
 }
 
@@ -779,6 +937,8 @@ networks:
 all="wanted_images python_to_go python_to_broken_go python_to_wrecking_go go_to_python crashing_go_to_python
     go_to_broken_go nothing_new cut_off_backup cut_off_second_backup failed_restore closed_terminal
     cut_off_before_the_new_version cut_off_update cut_off_after_the_restore cut_off_but_healthy cut_off_without_the_backup
+    cut_off_and_stopped_later cut_off_while_undoing copy_of_a_damaged_database no_copy_possible cut_off_frontend_update
+    marker_that_stays help_text
     backend_that_does_not_stop full_disk broken_frontend hub_down_and_no_update compose_file_with_a_mistake signing_key
     two_at_once stale_lock only_the_frontend older_compose_file"
 # shellcheck disable=SC2046  # names, split on purpose

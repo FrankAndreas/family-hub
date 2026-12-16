@@ -301,7 +301,8 @@ that leads to it (`logs/update.log`). The hub is away for a few seconds to a min
 
 **A broken update is undone at once.** The hub is the login of every family app, so a version that doesn't get
 healthy within 5 minutes is rolled back by the script: the previous images and the database from just before the
-update come back. What someone changed in the hub during those minutes is lost, also a "Log out" (log out again). The
+update come back. What someone changed in the hub during those minutes is gone from it, also a "Log out" (log out again);
+the database as the new version left it is kept for a week as `db-backups/undone-….gz`, and the message names it. The
 run still fails, so the mail below tells you; until a fixed version is published, every night tries again and rolls back
 again.
 
@@ -311,9 +312,19 @@ backup back: [Rolling back an update by hand](#rolling-back-an-update-by-hand).
 
 **After a power cut during an update** the hub may be down. Once the NAS is up again, run the script by hand (or wait for
 the next night): `sudo /volume1/docker/family-hub/nas-update.sh`. It finds out how far the update had come
-(`db-backups/UPDATE-….txt`) and finishes it or undoes it. After undoing it ends with "FAILED: An update was cut off …
-rolled back to the previous version, which is healthy": the hub works then, and the next run tries the update again. If
-the hub was used with the new version in between, that database is kept for a week as `db-backups/undone-….sqlite.gz`.
+(`db-backups/UPDATE-….txt`):
+
+- The new version was being started: the script starts it and waits for it. If it is healthy, it stays, with everything
+  written since, also if that was days ago. Only if it isn't, the update is undone.
+- The update was being undone: the script finishes that, whatever runs by then. Starting the hub by hand in between doesn't
+  help: its database may be half put back.
+
+Before the old database comes back, the one that is there is copied to `db-backups/undone-….gz` (kept for a week); if
+that isn't possible, nothing is overwritten and the script stops with `THE ROLLBACK FAILED TOO`. After undoing, it ends
+with "FAILED: An update was cut off … rolled back to the previous version, which is healthy", and the name of the copy:
+the hub works then, and the next run tries the update again. A copy `undone-….sqlite.gz` is a backup like the others.
+`undone-….raw.gz` is the file of a damaged database as it was, with `….raw-wal.gz` and `….raw-journal.gz` if there
+were such files: that one needs repairing first.
 
 1. Copy `scripts/nas-update.sh` into `/volume1/docker/family-hub` and make it executable (or let
    `scripts/deploy-nas.sh` upload it):
