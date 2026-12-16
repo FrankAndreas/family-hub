@@ -2,6 +2,7 @@ package api_test
 
 import (
 	"fmt"
+	"strings"
 	"testing"
 
 	"github.com/frankandreas/family-hub/backend/internal/apitest"
@@ -278,7 +279,6 @@ func TestEveryWallEndpointRefusesOtherNames(t *testing.T) {
 	}
 }
 
-// What Task 9 will answer, until then as when nothing is there.
 func TestWallEndpointsWithNothingBehindThem(t *testing.T) {
 	w := apitest.New(t, nil)
 	for path, code := range map[string]string{
@@ -286,5 +286,36 @@ func TestWallEndpointsWithNothingBehindThem(t *testing.T) {
 		"/api/wall/photos/0123456789abcdef": "photo_not_found",
 	} {
 		w.Get(path).Want(404, code)
+	}
+}
+
+// As in Python: a database that can't be read is a 500, not an empty wall. What needs no database goes on.
+func TestADatabaseFaultIsNoEmptyWall(t *testing.T) {
+	w := apitest.New(t, map[string]string{"PHOTO_DIR": t.TempDir()})
+	w.Login(apitest.Admin)
+	base := wallSettings(t, w.Browser())
+	w.Exec("ALTER TABLE wall_settings RENAME TO gone")
+	for _, path := range []string{"/api/wall/config", "/api/wall/weather", "/api/wall/settings"} {
+		w.Get(path).Want(500, "unexpected error occurred")
+	}
+	putWall(w.Browser(), base, nil).Want(500, "unexpected error occurred")
+	w.Get("/api/wall/photos").Want(200, "")
+	w.Get("/api/wall/events").Want(404, "no_events")
+	if logged := w.Logs(); !strings.Contains(logged, "no such table") {
+		t.Errorf("logged %q, want the fault", logged)
+	}
+}
+
+func TestADatabaseFaultWhileSavingTheWall(t *testing.T) {
+	w := apitest.New(t, nil)
+	w.Login(apitest.Admin)
+	base := wallSettings(t, w.Browser())
+	w.Exec("CREATE TRIGGER full BEFORE INSERT ON wall_settings BEGIN SELECT RAISE(ABORT, 'disk full'); END")
+	putWall(w.Browser(), base, map[string]any{"theme": "light"}).Want(500, "unexpected error occurred")
+	if got := wallSettings(t, w.Browser()); got["theme"] != "aurora" {
+		t.Errorf("theme %v after a failed save, want aurora", got["theme"])
+	}
+	if logged := w.Logs(); !strings.Contains(logged, "saving the wall's settings") {
+		t.Errorf("logged %q, want the fault", logged)
 	}
 }

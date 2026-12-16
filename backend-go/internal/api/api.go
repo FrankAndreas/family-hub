@@ -21,6 +21,7 @@ import (
 	"github.com/frankandreas/family-hub/backend/internal/keys"
 	"github.com/frankandreas/family-hub/backend/internal/mailer"
 	"github.com/frankandreas/family-hub/backend/internal/pins"
+	"github.com/frankandreas/family-hub/backend/internal/wall"
 )
 
 // Deps is what the handlers need. Its fields come with the parts that use them.
@@ -35,6 +36,10 @@ type Deps struct {
 	Pins *pins.Pins
 	// Mailer sends the mails (nil: a new one of the settings).
 	Mailer *mailer.Mailer
+	// Weather, Events and Photos are what the wall shows (nil: new ones of the settings).
+	Weather *wall.Weather
+	Events  *wall.Events
+	Photos  *wall.Photos
 	// Now is the clock of the hub's rules (nil: the real one); tests fix it.
 	Now func() time.Time
 }
@@ -65,6 +70,15 @@ func New(deps Deps) http.Handler {
 	}
 	if deps.Mailer == nil {
 		deps.Mailer = mailer.New(deps.Settings)
+	}
+	if deps.Weather == nil {
+		deps.Weather = wall.NewWeather()
+	}
+	if deps.Events == nil {
+		deps.Events = wall.NewEvents(deps.Settings.PlannerURL)
+	}
+	if deps.Photos == nil {
+		deps.Photos = wall.NewPhotos(deps.Settings.PhotoDir, deps.Settings.DataDir)
 	}
 	mux := http.NewServeMux()
 	s := &server{

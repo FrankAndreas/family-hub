@@ -12,4 +12,10 @@ require github.com/golang-jwt/jwt/v5 v5.4.0
 
 require golang.org/x/crypto v0.62.0
 
-require github.com/frankandreas/family-hub/go v0.1.0
+require github.com/frankandreas/family-hub/go v0.2.0
+
+require (
+	github.com/davidbyttow/govips/v2 v2.20.0 // indirect
+	golang.org/x/image v0.49.0 // indirect
+	golang.org/x/net v0.65.0 // indirect
+)
