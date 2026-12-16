@@ -57,7 +57,11 @@ func (g Guards) RequireHome(ctx huma.Context, next func(huma.Context)) {
 // RequirePerson lets in whoever is logged in, at home or outside; the handler gets them with Viewer.
 func (g Guards) RequirePerson(ctx huma.Context, next func(huma.Context)) {
 	r, _ := humago.Unwrap(ctx)
-	p, ok := g.auth.Person(r, "")
+	p, ok, err := g.auth.Person(r, "")
+	if err != nil {
+		apierr.Write(g.api, ctx, err)
+		return
+	}
 	if !ok {
 		g.refuse(ctx, http.StatusUnauthorized, "not_logged_in")
 		return
