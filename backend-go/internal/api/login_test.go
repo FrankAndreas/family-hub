@@ -13,7 +13,226 @@ import (
 	"github.com/frankandreas/family-hub/backend/internal/api"
 	"github.com/frankandreas/family-hub/backend/internal/apitest"
 	"github.com/frankandreas/family-hub/backend/internal/auth"
+	"github.com/frankandreas/family-hub/backend/internal/db"
 )
+
+func TestLoginSetsTheCookie(t *testing.T) {
+	w := apitest.New(t, map[string]string{"COOKIE_DOMAIN": "local.example.ch"})
+	got := w.Login(apitest.Admin)
+	header := got.SetCookie(auth.SessionCookie)
+	for _, part := range []string{"HttpOnly", "SameSite=Lax", "Domain=local.example.ch", "Max-Age=2592000"} {
+		if !strings.Contains(header, part) {
+			t.Errorf("%s: no %s", header, part)
+		}
+	}
+	// Tests talk plain http (COOKIE_INSECURE=1); on the NAS the cookie is Secure
+	if strings.Contains(header, "Secure") {
+		t.Error(header)
+	}
+	if body, me := got.JSON(), w.Get("/api/me").JSON(); !reflect.DeepEqual(body, me) {
+		t.Errorf("%v, want the person as in /api/me: %v", body, me)
+	}
+	w = apitest.New(t, map[string]string{"COOKIE_INSECURE": ""})
+	for name, cookie := range w.Login(apitest.Admin).Cookies() {
+		if !cookie.Secure {
+			t.Errorf("%s isn't Secure", name)
+		}
+	}
+}
+
+func TestManageCookieFlags(t *testing.T) {
+	w := apitest.New(t, map[string]string{"COOKIE_DOMAIN": "local.example.ch"})
+	header := w.Login(apitest.Admin).SetCookie(auth.ManageCookie)
+	if strings.Contains(header, "Domain=") {
+		t.Error(header)
+	}
+	for _, part := range []string{"HttpOnly", "SameSite=Strict", "Path=/api"} {
+		if !strings.Contains(header, part) {
+			t.Errorf("%s: no %s", header, part)
+		}
+	}
+}
+
+func TestInactivePersonCantLogIn(t *testing.T) {
+	w := apitest.New(t, nil)
+	w.AddPerson(apitest.Person{Name: "Lena", Inactive: true})
+	w.TryLogin("Lena", apitest.PersonPIN).Want(401, "wrong_name_or_pin")
+	w.TryLogin("Nobody", apitest.PersonPIN).Want(401, "wrong_name_or_pin")
+}
+
+// Deactivated while the PIN was checked
+func TestAPersonDeactivatedDuringTheCheckCantLogIn(t *testing.T) {
+	w := apitest.New(t, nil)
+	w.AddPerson(apitest.Person{Name: "Lena"})
+	verify := w.Pins.Verify
+	w.Pins.Verify = func(pin, hash string) bool {
+		w.Exec("UPDATE people SET active = 0 WHERE name = 'Lena'")
+		return verify(pin, hash)
+	}
+	got := w.TryLogin("Lena", apitest.PersonPIN)
+	if got.Want(401, "wrong_name_or_pin"); got.Header["Set-Cookie"] != nil {
+		t.Errorf("cookies %q", got.Header["Set-Cookie"])
+	}
+}
+
+func TestNamesOnTheLoginScreen(t *testing.T) {
+	w := apitest.New(t, nil)
+	w.AddPerson(apitest.Person{Name: "Weiß"})
+	w.AddPerson(apitest.Person{Name: "Zoë 🌸"})
+	for typed, name := range map[string]string{
+		"Weiß": "Weiß", "WEISS": "Weiß", " weiß ": "Weiß", "zoë 🌸": "Zoë 🌸",
+	} {
+		if got := w.Device().Login(typed).JSON()["name"]; got != name {
+			t.Errorf("%q logs in %v, want %s", typed, got, name)
+		}
+	}
+}
+
+func TestWhatALoginTakes(t *testing.T) {
+	w := apitest.New(t, nil)
+	for _, c := range []struct {
+		body string
+		loc  string
+	}{
+		{`{"name": "Admin"}`, "pin"},
+		{`{"pin": "1234"}`, "name"},
+		{`{"name": "Admin", "PIN": "9876"}`, "pin"},
+		{`{"name": "", "pin": "9876"}`, "name"},
+		{`{"name": "` + strings.Repeat("ß", 51) + `", "pin": "9876"}`, "name"},
+		{`{"name": "Admin", "pin": 9876}`, "pin"},
+		{`{"name": "Admin", "pin": "98765"}`, "pin"},
+		{`{"name": "Admin", "pin": "9876\n"}`, "pin"},
+		{`{"name": "Admin", "pin": "٩٨٧٦"}`, "pin"},
+	} {
+		got := w.Call("POST", "/api/login", c.body)
+		var answer struct{ Detail []struct{ Loc []any } }
+		got.Decode(&answer)
+		if got.Status != 422 || len(answer.Detail) != 1 ||
+			!reflect.DeepEqual(answer.Detail[0].Loc, []any{"body", c.loc}) {
+			t.Errorf("%s: %d %s, want 422 for %s", c.body, got.Status, got.Body, c.loc)
+		}
+		if strings.Contains(string(got.Body), "9876") || strings.Contains(w.Logs(), "9876") {
+			t.Errorf("%s: the PIN is in %s or %q", c.body, got.Body, w.Logs())
+		}
+	}
+	// 50 characters, not bytes; and what it doesn't know is ignored
+	w.TryLogin(strings.Repeat("ß", 50), "1234").Want(401, "wrong_name_or_pin")
+	w.Call("POST", "/api/login", `{"name": "Admin", "pin": "1234", "remember": true}`).Want(200, "")
+}
+
+func TestOwnPINChangeKeepsManaging(t *testing.T) {
+	w := apitest.New(t, nil)
+	api.AddTestRoutes(w.Handler)
+	other := w.Device()
+	w.Login(apitest.Admin)
+	other.Login(apitest.Admin)
+	got := w.Call("PUT", "/api/me/pin", map[string]string{"old_pin": apitest.AdminPIN, "pin": "1357"})
+	if got.Want(200, ""); got.JSON()["ok"] != true {
+		t.Errorf("%s", got.Body)
+	}
+	w.Call("POST", "/api/_test/manager", map[string]string{"name": "x"}).Want(200, "")
+	// Other devices are logged out
+	other.Get("/api/me").Want(401, "not_logged_in")
+	w.Device().TryLogin(apitest.Admin, apitest.AdminPIN).Want(401, "wrong_name_or_pin")
+	w.Device().Login(apitest.Admin, "1357")
+}
+
+// Logging out ends this login for real, in the hub and every app; logging out everywhere ends them all
+
+func wantCleared(t *testing.T, w *apitest.World, got *apitest.Response) {
+	t.Helper()
+	if got.Want(200, ""); got.JSON()["ok"] != true {
+		t.Errorf("%s", got.Body)
+	}
+	cookies := got.Cookies()
+	for _, name := range []string{auth.SessionCookie, auth.ManageCookie} {
+		if c := cookies[name]; c == nil || c.Value != "" || c.MaxAge >= 0 || w.Cookie(name) != "" {
+			t.Errorf("%s: %v, want it cleared", name, c)
+		}
+	}
+	// The browser stays known
+	if cookies[auth.DeviceCookie] != nil || w.Cookie(auth.DeviceCookie) == "" {
+		t.Error("the device cookie changed")
+	}
+}
+
+// With test_logout_clears_both_cookies. Hub hardening (spec 2026-10-30)
+func TestLogoutClearsTheCookie(t *testing.T) {
+	w := apitest.New(t, map[string]string{"COOKIE_DOMAIN": "local.example.ch"})
+	w.Login(apitest.Admin)
+	wantCleared(t, w, w.Call("POST", "/api/logout", nil))
+	w.Get("/api/me").Want(401, "not_logged_in")
+	// Nobody is logged in any more: no error
+	wantCleared(t, w, w.Call("POST", "/api/logout", nil))
+}
+
+// Hub hardening (spec 2026-10-30)
+func TestLogoutEndsThisLoginOnly(t *testing.T) {
+	w := apitest.New(t, nil)
+	other := w.Device()
+	w.Login(apitest.Admin)
+	other.Login(apitest.Admin)
+	token := w.Cookie(auth.SessionCookie)
+	w.Call("POST", "/api/logout", nil).Want(200, "")
+	if _, ok, err := w.Auth.PersonForToken(t.Context(), token); ok || err != nil {
+		t.Errorf("%v %v, want no login", ok, err)
+	}
+	other.Get("/api/me").Want(200, "")
+}
+
+// Hub hardening (spec 2026-10-30)
+func TestEndedLoginsAreCleanedUp(t *testing.T) {
+	w := apitest.New(t, nil)
+	old := strings.Repeat("0", 32)
+	w.Exec("INSERT INTO ended_logins (jti, expires_at) VALUES (?, ?)", old, db.Time{Time: w.Now().Add(-24 * time.Hour)})
+	w.Login(apitest.Admin)
+	w.Call("POST", "/api/logout", nil).Want(200, "")
+	var all, left int
+	if err := w.DB.QueryRow("SELECT count(*), sum(jti = ?) FROM ended_logins", old).Scan(&all, &left); err != nil {
+		t.Fatal(err)
+	}
+	if all != 1 || left != 0 {
+		t.Errorf("%d ended logins, %d of them old; want only the new one", all, left)
+	}
+}
+
+func TestLogoutEverywhereEndsOlderLogins(t *testing.T) {
+	w := apitest.New(t, nil)
+	w.AddPerson(apitest.Person{Name: "Lena"})
+	other, lena := w.Device(), w.Device()
+	w.Login(apitest.Admin)
+	other.Login(apitest.Admin)
+	lena.Login("Lena")
+	old := w.Cookie(auth.SessionCookie)
+	wantCleared(t, w, w.Call("POST", "/api/logout-everywhere", nil))
+	w.SetCookie(auth.SessionCookie, old)
+	w.Get("/api/me").Want(401, "not_logged_in")
+	other.Get("/api/me").Want(401, "not_logged_in")
+	lena.Get("/api/me").Want(200, "")
+}
+
+func TestDeactivatedEndsLogins(t *testing.T) {
+	w := apitest.New(t, nil)
+	w.AddPerson(apitest.Person{Name: "Lena"})
+	w.Login("Lena")
+	w.Exec("UPDATE people SET active = 0 WHERE name = 'Lena'")
+	w.Get("/api/me").Want(401, "not_logged_in")
+}
+
+func TestALogoutThatFailsSaysSo(t *testing.T) {
+	for _, c := range []struct{ path, broken string }{
+		{"/api/logout", "CREATE TRIGGER broken BEFORE INSERT ON ended_logins BEGIN SELECT RAISE(ABORT, 'disk full'); END"},
+		{"/api/logout-everywhere", "CREATE TRIGGER broken BEFORE UPDATE ON people BEGIN SELECT RAISE(ABORT, 'disk full'); END"},
+	} {
+		w := apitest.New(t, nil)
+		w.Login(apitest.Admin)
+		w.Exec(c.broken)
+		got := w.Call("POST", c.path, nil)
+		if got.Want(500, "unexpected error occurred"); got.Header["Set-Cookie"] != nil {
+			t.Errorf("%s: cookies %q", c.path, got.Header["Set-Cookie"])
+		}
+	}
+}
 
 func TestMeAfterLogin(t *testing.T) {
 	w := apitest.New(t, nil)
@@ -48,9 +267,10 @@ func TestMeWithEverythingChosenFromOutside(t *testing.T) {
 	}
 }
 
-// The PIN login itself: with the login route
 func TestThroughTheTunnelNoPINLoginAndNoCookie(t *testing.T) {
 	w := apitest.New(t, nil)
+	login := map[string]string{"name": apitest.Admin, "pin": apitest.AdminPIN}
+	w.Call("POST", "/api/login", login, apitest.Tunnel).Want(403, "login_at_home_only")
 	w.Login(apitest.Admin)
 	// A home cookie sent to an outside address counts for nothing
 	w.Get("/api/me", apitest.Tunnel).Want(401, "not_logged_in")
@@ -95,7 +315,7 @@ func TestConfigForTheLoginScreen(t *testing.T) {
 }
 
 // Security review 2026-10-30, finding 4: any page on the family's domain could make a browser send the hub cookie with
-// a change. The login's and logout's own routes: with them
+// a change
 func TestChangesNeedTheAppHeader(t *testing.T) {
 	w := apitest.New(t, nil)
 	api.AddTestRoutes(w.Handler)
@@ -105,6 +325,9 @@ func TestChangesNeedTheAppHeader(t *testing.T) {
 	}
 	change(apitest.NoAppHeader).Want(403, "csrf")
 	change().Want(200, "")
+	w.Call("POST", "/api/logout-everywhere", nil, apitest.NoAppHeader).Want(403, "csrf")
+	login := map[string]string{"name": apitest.Admin, "pin": apitest.AdminPIN}
+	w.Call("POST", "/api/login", login, apitest.NoAppHeader).Want(403, "csrf")
 	// Reading needs no header, and the login still counts
 	w.Get("/api/me", apitest.NoAppHeader).Want(200, "")
 	// Nor does an address that isn't there tell about it
@@ -168,9 +391,7 @@ func TestALoginInUseIsRenewed(t *testing.T) {
 		t.Fatal("the browser didn't take the cookie")
 	}
 	w.Get("/api/me").Want(200, "")
-	if err := w.Auth.EndLogin(t.Context(), session.Value); err != nil {
-		t.Fatal(err)
-	}
+	w.Call("POST", "/api/logout", nil).Want(200, "")
 	if _, ok, err := w.Auth.PersonForToken(t.Context(), old); ok || err != nil {
 		t.Errorf("the older copy: %v %v, want no login", ok, err)
 	}
@@ -209,9 +430,9 @@ func TestAnEndedLoginIsntRenewed(t *testing.T) {
 	w.SetNow(start)
 	w.Login(apitest.Admin)
 	w.SetNow(start.Add(2 * 24 * time.Hour))
-	if err := w.Auth.EndLogin(t.Context(), w.Cookie(auth.SessionCookie)); err != nil {
-		t.Fatal(err)
-	}
+	old := w.Cookie(auth.SessionCookie)
+	w.Call("POST", "/api/logout", nil).Want(200, "")
+	w.SetCookie(auth.SessionCookie, old)
 	got := w.Get("/api/me")
 	if got.Want(401, "not_logged_in"); got.Header["Set-Cookie"] != nil {
 		t.Errorf("cookies %q", got.Header["Set-Cookie"])

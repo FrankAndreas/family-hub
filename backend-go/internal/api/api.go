@@ -18,6 +18,7 @@ import (
 	"github.com/frankandreas/family-hub/backend/internal/auth"
 	"github.com/frankandreas/family-hub/backend/internal/config"
 	"github.com/frankandreas/family-hub/backend/internal/keys"
+	"github.com/frankandreas/family-hub/backend/internal/pins"
 )
 
 // Deps is what the handlers need. Its fields come with the parts that use them.
@@ -28,6 +29,8 @@ type Deps struct {
 	Key *keys.Key
 	// Auth says who is asking (nil: a new one of the fields above).
 	Auth *auth.Auth
+	// Pins checks the PINs (nil: a new one, at the real cost).
+	Pins *pins.Pins
 	// Now is the clock of the hub's rules (nil: the real one); tests fix it.
 	Now func() time.Time
 }
@@ -51,13 +54,27 @@ func New(deps Deps) http.Handler {
 	if deps.Auth == nil {
 		deps.Auth = auth.New(deps.DB, deps.Key, deps.Settings, deps.Now)
 	}
+	if deps.Pins == nil {
+		deps.Pins = pins.New(deps.DB, deps.Now, pins.Cost)
+	}
 	mux := http.NewServeMux()
 	s := &server{Deps: deps, api: humago.New(mux, newConfig())}
 	s.api.UseMiddleware(s.Auth.Guards(s.api).RequireAppHeader, keepRequest)
 	s.registerHealth()
 	s.registerLogin()
 	s.registerKeys()
+	allowUnknownProperties(s.api.OpenAPI().Components.Schemas)
 	return &handler{unrouted(mux), s}
+}
+
+// allowUnknownProperties makes the request bodies take properties they don't know and ignore them, as the Python backend
+// does; Huma refuses them. Called when every route is registered.
+func allowUnknownProperties(r huma.Registry) {
+	for _, schema := range r.Map() {
+		if allowed, ok := schema.AdditionalProperties.(bool); ok && !allowed {
+			schema.AdditionalProperties = nil
+		}
+	}
 }
 
 func newConfig() huma.Config {

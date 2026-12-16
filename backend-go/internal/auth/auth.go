@@ -119,6 +119,37 @@ func (a *Auth) manages(r *http.Request, p q.Person) bool {
 		manage.Version == p.TokenVersion
 }
 
+// LogIn gives the browser a new login of p: both cookies. w is the answer's header.
+func (a *Auth) LogIn(w http.Header, p q.Person) error {
+	session, manage, err := a.tokens.Issue(p.ID, p.TokenVersion, "")
+	if err != nil {
+		return err
+	}
+	setCookie(w, a.cookies.Session(session))
+	setCookie(w, a.cookies.Manage(manage))
+	return nil
+}
+
+// ClearLogin takes the login's cookies from the browser.
+func (a *Auth) ClearLogin(w http.Header) {
+	for _, cookie := range a.cookies.Clear() {
+		setCookie(w, cookie)
+	}
+}
+
+// KeepDevice gives the browser the secret by which it is known from now on.
+func (a *Auth) KeepDevice(w http.Header, secret string) { setCookie(w, a.cookies.Device(secret)) }
+
+// DeviceSecret is the secret by which the browser is known, "" without one. So is one that can't be sent back as it
+// came: net/http leaves characters out of a cookie's value, and the browser would never be known by the rest.
+func (a *Auth) DeviceSecret(r *http.Request) string {
+	secret := Cookie(r, DeviceCookie)
+	if a.cookies.Device(secret).Valid() != nil {
+		return ""
+	}
+	return secret
+}
+
 // Renew gives a login at home that is at least renewAfter old its cookies again, valid for TokenLifetime from now. p is
 // whom the session cookie names, checked by a guard. w is the answer's header.
 func (a *Auth) Renew(r *http.Request, w http.Header, p q.Person) {
