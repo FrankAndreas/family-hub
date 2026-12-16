@@ -34,6 +34,9 @@ Not compared, or not exactly:
     is of), times by lying within the last hour, the end of an ended login by the hour, `locked_until` rounded up to 15
     minutes
   - the texts of the mails in the file, their recipients and subjects; sender, HTML and the request only of those sent
+  - the JSON in a request to another server by its values, not byte by byte; in it `#token=` (a link's secret) is
+    replaced, and the request's content length once it is right. The same `#token=` in the mails in the file
+  - the bare hub's attempt to reach its planner: the address is a closed port, so nobody writes it down
   - the order in which a request's headers come, and connections themselves (TLS, reuse)
   - the logs, which are only searched for secrets
 """
@@ -1081,7 +1084,7 @@ def bad_422s(records):
     found = []
     for record in records:
         if record["status"] == 422:
-            body = record["body"]
+            body = record.get("body")  # none at all is a fault too
             if not isinstance(body, dict) or not isinstance(body.get("detail"), list):
                 found.append(f"{record['step']}: its detail is no list")
             sent = re.findall(r'"([^"]{3,})"(?!\s*:)', record["sent"]) + re.findall(r"\d{3,}", record["sent"])  # values, not keys
@@ -1322,13 +1325,13 @@ def compare_mails(python, go):
 # exactly these
 ASKED = {
     "the planner is told family-hub as User-Agent, as Open-Meteo and Resend are (accepted)": {PLANNER: {"/headers/user-agent": (PYTHON_AGENT, "family-hub")}},
-    "Cloudflare's keys are asked for with the Go library's User-Agent, not Python's": {TEAM: {"/headers/user-agent": (PYTHON_AGENT, "Go-http-client/1.1")}},
-    "Go takes compressed answers and keeps connections open": {
+    "Cloudflare's keys are asked for with the Go library's User-Agent, not Python's (accepted)": {TEAM: {"/headers/user-agent": (PYTHON_AGENT, "Go-http-client/1.1")}},
+    "Go takes compressed answers and keeps connections open (accepted)": {
         server: {"/headers/accept-encoding": ("identity", "gzip"), "/headers/connection": ("close", NOTHING)} for server in (TEAM, METEO, RESEND, PLANNER)
     },
 }
 # And in a mail's HTML, wherever its text has one
-APOSTROPHE = "an apostrophe in a mail's HTML is written &#39;, not &#x27; (the same character)"
+APOSTROPHE = "an apostrophe in a mail's HTML is written &#39;, not &#x27; (the same character) (accepted)"
 
 
 def compare_asked(python, go, what):
