@@ -6,16 +6,15 @@
 # runs as root. The ./data folder must exist and belong to that user before the
 # first start: it holds the database and the key that signs the logins.
 #
-# To try your local changes instead: docker compose up -d --build (always the
-# Python backend)
+# To try your local changes instead: docker compose up -d --build (the Go backend
+# from backend-go/)
 
 services:
   backend:
-    # The same backend written in Go, to try it (README_DOCKER.md, "Trying the Go backend"): only this name changes,
-    #   image: ghcr.io/frankandreas/family-hub/backend-go:latest
-    # and back. Install it with nas-update.sh, which undoes a switch that goes wrong
+    # The Go backend. backend-go:latest is the same image under its older name (README_DOCKER.md, "The backend image is Go");
+    # Python is backend:sha-<tag> there. Install with nas-update.sh, which undoes an update that goes wrong
     image: ghcr.io/frankandreas/family-hub/backend:latest
-    build: ./backend
+    build: ./backend-go
     container_name: hub-backend
     user: "${PUID:-999}:${PGID:-999}"
     volumes:
@@ -47,7 +46,7 @@ services:
       - PLANNER_URL=${PLANNER_URL:-}
       - PHOTO_DIR=${PHOTO_DIR:-}
       - WALL_HOSTS=${WALL_HOSTS:-}
-      # A soft memory cap for the Go backend (the Python one ignores it)
+      # A soft memory cap for the Go backend
       - GOMEMLIMIT=64MiB
     restart: unless-stopped
     healthcheck:
