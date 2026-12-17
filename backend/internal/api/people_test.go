@@ -18,6 +18,8 @@ import (
 	"github.com/frankandreas/family-hub/backend/internal/auth"
 	"github.com/frankandreas/family-hub/backend/internal/config"
 	"github.com/frankandreas/family-hub/backend/internal/db/q"
+	"github.com/frankandreas/family-hub/backend/internal/family"
+	"github.com/frankandreas/family-hub/backend/internal/pins"
 )
 
 // Parents manage the family's people in one place: names, e-mail addresses, PINs, roles; each parent only themselves
@@ -125,7 +127,10 @@ func TestLastParentIsKept(t *testing.T) {
 	w := apitest.New(t, nil)
 	w.Login(apitest.Admin)
 	w.AddPerson(apitest.Person{Name: "Papa", Parent: true, Inactive: true})
-	for _, change := range []map[string]any{{"role": "CHILD"}, {"active": false}, {"role": "CHILD", "active": false}} {
+	pin := apitest.AdminPIN
+	for _, change := range []map[string]any{
+		{"role": "CHILD", "current_pin": pin}, {"active": false}, {"role": "CHILD", "active": false, "current_pin": pin},
+	} {
 		w.Call("PATCH", "/api/people/1", change).Want(400, "last_parent")
 	}
 	// With a second parent it's allowed
@@ -210,6 +215,63 @@ func TestParentChangesThemselves(t *testing.T) {
 	w.Call("PATCH", "/api/people/1", map[string]any{"color": "#123456"}).Want(200, "")
 }
 
+// A browser left logged in must not be enough for a parent to give up their own parent role: it takes their PIN, checked
+// as at the login (hub hardening 2026-12-17, point 1)
+func TestGivingUpOwnParentRoleNeedsPIN(t *testing.T) {
+	w := apitest.New(t, nil)
+	w.Login(apitest.Admin)
+	add(t, w.Browser(), "Mia", map[string]any{"role": "PARENT"})
+	add(t, w.Browser(), "Lena", nil)
+	child := map[string]any{"role": "CHILD"}
+	w.Call("PATCH", "/api/people/1", child).Want(400, "pin_needed")
+	w.Call("PATCH", "/api/people/1", map[string]any{"role": "CHILD", "current_pin": nil}).Want(400, "pin_needed")
+	w.Call("PATCH", "/api/people/1", map[string]any{"role": "CHILD", "current_pin": "0000"}).Want(401, "wrong_pin")
+	// It counts like a wrong PIN at the login
+	if admin := w.Person(apitest.Admin); admin.FailedLogins != 1 || admin.Role != family.Parent {
+		t.Errorf("%d wrong PINs, role %s", admin.FailedLogins, admin.Role)
+	}
+	// Keeping the role, or changing a child's, needs none
+	w.Call("PATCH", "/api/people/1", map[string]any{"role": "PARENT", "color": "#123456"}).Want(200, "")
+	w.Call("PATCH", "/api/people/1", map[string]any{"role": nil}).Want(200, "")
+	w.Call("PATCH", "/api/people/3", map[string]any{"role": "PARENT"}).Want(200, "")
+	got := w.Call("PATCH", "/api/people/1", map[string]any{"role": "CHILD", "current_pin": apitest.AdminPIN})
+	if got.Status != 200 || got.JSON()["role"] != "CHILD" {
+		t.Errorf("%d %s", got.Status, got.Body)
+	}
+}
+
+func TestGivingUpOwnParentRoleIsLockedLikeTheLogin(t *testing.T) {
+	w := apitest.New(t, nil)
+	w.Login(apitest.Admin)
+	add(t, w.Browser(), "Mia", map[string]any{"role": "PARENT"})
+	for range pins.MaxFailedLogins {
+		w.Call("PATCH", "/api/people/1", map[string]any{"role": "CHILD", "current_pin": "0000"}).Want(401, "wrong_pin")
+	}
+	locked := w.Call("PATCH", "/api/people/1", map[string]any{"role": "CHILD", "current_pin": apitest.AdminPIN})
+	if detail, _ := locked.Detail().(map[string]any); locked.Status != 429 || detail["code"] != "locked" {
+		t.Errorf("%d %s", locked.Status, locked.Body)
+	}
+	if admin := w.Person(apitest.Admin); admin.Role != family.Parent {
+		t.Errorf("role %s", admin.Role)
+	}
+}
+
+// A PIN changed while the old one is checked refuses the change, as it does at the login
+func TestGivingUpOwnParentRoleRefusedWhenThePINChangesMeanwhile(t *testing.T) {
+	w := apitest.New(t, nil)
+	w.AddPerson(apitest.Person{Name: "Mia", Parent: true})
+	w.Login(apitest.Admin)
+	verify := w.Pins.Verify
+	w.Pins.Verify = func(pin, hash string) bool {
+		w.Exec("UPDATE people SET pin_hash = 'new' WHERE id = 1")
+		return verify(pin, hash)
+	}
+	w.Call("PATCH", "/api/people/1", map[string]any{"role": "CHILD", "current_pin": apitest.AdminPIN}).Want(401, "wrong_pin")
+	if admin := w.Person(apitest.Admin); admin.Role != family.Parent {
+		t.Errorf("role %s", admin.Role)
+	}
+}
+
 func TestOwnPINOnlyWithTheOldOne(t *testing.T) {
 	// A browser left logged in must not be enough to set a parent's own PIN: that goes through /me/pin
 	w := apitest.New(t, nil)
@@ -232,7 +294,8 @@ func TestLastParentCheckHoldsInParallel(t *testing.T) {
 		who <- 1
 		got := statuses(2, func() *apitest.Response {
 			i := <-who
-			return devices[i].Call("PATCH", fmt.Sprintf("/api/people/%d", i+1), map[string]any{"role": "CHILD"})
+			pin := []string{apitest.AdminPIN, apitest.PersonPIN}[i]
+			return devices[i].Call("PATCH", fmt.Sprintf("/api/people/%d", i+1), map[string]any{"role": "CHILD", "current_pin": pin})
 		})
 		if !slices.Equal(got, []int{200, 400}) {
 			t.Errorf("answered %v", got)

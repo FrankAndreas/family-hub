@@ -51,6 +51,28 @@ test('forgot PIN by e-mail', async ({ page }) => {
     await logIn(page, mia, '2222');
 });
 
+// Giving up one's own parent role takes one's PIN: a browser left logged in isn't enough (hub hardening 2026-12-17)
+test('giving up the own parent role asks for the PIN', async ({ page }) => {
+    const eva = uniqueName('Eva');
+    await logIn(page, 'Admin', ADMIN_PIN);
+    await addParent(page, eva, '2468');
+    await logOut(page);
+
+    await logIn(page, eva, '2468');
+    await page.getByRole('link', { name: 'Settings' }).click();
+    await page.getByRole('button', { name: `Edit ${eva}` }).click();
+    const pin = page.getByLabel('Your current PIN (to give up your parent role)');
+    await expect(pin).toHaveCount(0);
+    await page.getByRole('combobox', { name: /^Role/ }).selectOption('CHILD');
+    await pin.fill('0000');
+    await page.getByRole('button', { name: 'Save person' }).click();
+    await expect(page.getByRole('alert')).toHaveText("The current PIN isn't right.");
+    await pin.fill('2468');
+    await page.getByRole('button', { name: 'Save person' }).click();
+    await expect(page.getByRole('button', { name: 'Save person' })).toHaveCount(0);
+    expect((await (await page.request.get('/api/me')).json()).role).toBe('CHILD');
+});
+
 // Each parent changes only themselves and the children
 test('other parents are read-only', async ({ page }) => {
     const ben = uniqueName('Ben');
