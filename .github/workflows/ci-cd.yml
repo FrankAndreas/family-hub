@@ -23,11 +23,8 @@ jobs:
       matrix:
         include:
           # Registry paths must be lowercase; change these if the repository moves
-          # The backend, under two names: backend is what installations follow, backend-go stays for those that still
-          # name it (README_DOCKER.md, "The backend image is Go")
           - component: backend
             image: ghcr.io/frankandreas/family-hub/backend
-            also_image: ghcr.io/frankandreas/family-hub/backend-go
             context: backend
             file: backend/Dockerfile
           # From the repository root: the page uses the theme package in theme/
@@ -46,10 +43,7 @@ jobs:
       - id: meta
         uses: docker/metadata-action@v6
         with:
-          # also_image is empty for the frontend: metadata-action ignores the empty line
-          images: |
-            ${{ matrix.image }}
-            ${{ matrix.also_image }}
+          images: ${{ matrix.image }}
           tags: |
             type=raw,value=latest
             type=sha

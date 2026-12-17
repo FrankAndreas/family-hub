@@ -390,7 +390,8 @@ backend again.
 ## The backend image is Go
 
 `ghcr.io/frankandreas/family-hub/backend:latest` is the Go backend (`backend/`); no Python image is published any more.
-The same build is also pushed as `…/backend-go` (`latest`, `sha-…`), which stays published for now: either name works.
+Its former second name, `…/backend-go`, is no longer published: an installation whose `compose.yaml` still names it gets
+no more updates (the script ends with "Up to date") until the `image` line says `…/backend:latest`.
 
 ### Coming from the Python backend
 
@@ -447,5 +448,5 @@ What happens otherwise:
 (built from commit 3d12214). Put that tag in the `image` line of the `backend` part instead of `:latest`, with the test
 line from step 1, and run the script. Python and Go share the database, so nothing is converted; restore a backup only if
 "Rolling back an update by hand" says so. Stay on that tag only as long as you need to: it gets no more fixes. To come
-forward to Go again, put `:latest` back in the `image` line (or `backend-go:latest`, if that is what it said before)
+forward to Go again, put `:latest` back in the `image` line
 and run the script; until then the scheduled task keeps Python, as the tag never changes.
