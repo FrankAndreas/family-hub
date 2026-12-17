@@ -36,8 +36,8 @@ var (
 	skippedFolders = []string{"@eaDir", "#recycle", "#snapshot"}
 	// onTheScreen is a photo as the wall shows it. A picture of more pixels is refused from its header, before any is
 	// decoded, like an unreadable one: some formats (an interlaced PNG, a progressive JPEG, HEIC) are decoded whole,
-	// about 3.5 bytes a pixel, so a 0.4 MB file of 144 megapixels took the hub to 500 MB. 64 megapixels (at most
-	// 260 MB, one photo at a time) leave room above phones (48) and most cameras (61).
+	// about 3.5 bytes a pixel, so a 0.4 MB file of 144 megapixels took the hub to 500 MB. 64 megapixels (about
+	// 250 MB at most, one photo at a time) leave room above phones (48) and most cameras (61).
 	onTheScreen = pictures.FitOptions{
 		Formats:   []pictures.Format{pictures.JPEG, pictures.PNG, pictures.WebP, pictures.HEIC},
 		MaxPixels: 64_000_000, Width: 1920, Height: 1440, Quality: 80,
