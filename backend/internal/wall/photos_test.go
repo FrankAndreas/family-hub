@@ -315,6 +315,15 @@ func TestAGiantPictureIsRefusedFromItsHeader(t *testing.T) {
 	}
 }
 
+// The limit itself is still shown: 64,000,000 pixels exactly.
+func TestAPictureAtTheLimitIsShown(t *testing.T) {
+	f := newFrame(t)
+	f.file("limit.png", interlacedPNG(t, 8000, 8000))
+	if got := size(t, f.show(f.onlyID())); got != image.Pt(1440, 1440) {
+		t.Errorf("shown at %v, want 1440 × 1440", got)
+	}
+}
+
 // interlacedPNG is a black, Adam7-interlaced RGB PNG of this size: its zeros pack into a small file.
 func interlacedPNG(t *testing.T, width, height int) []byte {
 	t.Helper()

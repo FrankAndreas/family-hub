@@ -158,7 +158,8 @@ the place for the weather, how long each screen shows, the night and the wall's 
    `.env`. Subfolders count; Synology's `@eaDir`, `#recycle` and `#snapshot` don't. The hub keeps scaled copies in
    `data/photo-cache/` (at most ~500 MB). The backend's user (PUID) needs read access to the folder.
    A photo of more than 64 megapixels isn't shown (the log names it once): some formats are decoded whole, and that
-   would take more memory than the NAS can spare. Phones (up to 48) and most cameras stay below.
+   would take more memory than the NAS can spare. Phones' usual modes (up to 48) and most cameras (up to 61) stay
+   below; photos from Samsung's 108 and 200 megapixel modes and from medium-format cameras (100 and more) are skipped.
 3. **Only under the hub's name**: `WALL_HOSTS=home.local.<domain>`. The wall shows photos and events without a login,
    so a web page opened at home mustn't reach them under a name of its own (DNS rebinding). The backend warns at the
    start while it's empty.

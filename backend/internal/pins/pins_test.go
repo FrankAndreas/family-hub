@@ -231,6 +231,38 @@ func TestAKnownBrowserMovesToTheNewName(t *testing.T) {
 	}
 }
 
+// A browser several people logged in with (the family's iPad) has one secret for all of them: moved for the first who
+// logs in after the update, it stays known for the others too. Is the first somebody who never logged in there, the
+// browser gets a new secret, and is known to the others again at their next login.
+func TestASharedBrowserMovesForEveryone(t *testing.T) {
+	for _, first := range []string{apitest.Admin, "Mia"} {
+		w := apitest.New(t, map[string]string{"COOKIE_DOMAIN": "local.example.ch", "COOKIE_INSECURE": ""})
+		w.AddPerson(apitest.Person{Name: "Lena"})
+		w.AddPerson(apitest.Person{Name: "Mia"})
+		w.Login(apitest.Admin)
+		w.Login("Lena")
+		secret := w.Cookie("__Host-hub_device")
+		w.SetCookie("__Host-hub_device", "")
+		w.SetCookie(auth.DeviceCookie, secret)
+		w.Login(first)
+		wrongPINs(t, w.Device())
+		got := w.TryLogin(apitest.Admin, apitest.AdminPIN)
+		if moved := w.Cookie("__Host-hub_device") == secret; moved != (first == apitest.Admin) {
+			t.Errorf("first %s: secret kept %v", first, moved)
+		}
+		if first == apitest.Admin {
+			got.Want(200, "")
+			// Lena too
+			for range pins.MaxFailedLogins {
+				w.Device().TryLogin("Lena", "0000")
+			}
+			w.Login("Lena")
+		} else {
+			wantLocked(t, got, 15)
+		}
+	}
+}
+
 // A secret under the old name that the person's browser never had (another app at home may have planted it, to know
 // a browser's secret and get past the lock) is never taken.
 func TestAnUnknownOldDeviceCookieIsNotTaken(t *testing.T) {
