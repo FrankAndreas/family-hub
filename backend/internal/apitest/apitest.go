@@ -119,6 +119,8 @@ func New(t *testing.T, env map[string]string) *World {
 		"INITIAL_ADMIN_PIN": AdminPIN,
 		"DEFAULT_LANGUAGE":  "de",
 		"COOKIE_INSECURE":   "1",
+		// The name the requests go to (home): the hub's own
+		"ALLOWED_HOSTS": "home.local.example.ch",
 	}
 	settings, err := config.FromEnv(func(name string) string {
 		if value, ok := env[name]; ok {

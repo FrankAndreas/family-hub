@@ -83,13 +83,15 @@ func TestEverySettingHasItsVariable(t *testing.T) {
 		"PLANNER_URL":       "http://planner:8000//",
 		"PHOTO_DIR":         "/photos",
 		"WALL_HOSTS":        " Home.Local.example.ch,, wall.local.example.ch ",
+		"ALLOWED_HOSTS":     " NAS.example.lan ,, 192.168.1.5",
 	})
 	want := config.Settings{
 		DatabaseURL: "sqlite:////data/hub.db", DataDir: "/data", DefaultLanguage: "de", InitialAdminPIN: "4711",
 		CookieDomain: "local.example.ch", CookieSecure: true, CFTeamDomain: "family.cloudflareaccess.example",
 		ResendAPIKey: "key", MailFrom: "hub@example.org", HubPublicURL: "https://home.local.example.ch",
 		MailOutbox: "/tmp/outbox", PlannerURL: "http://planner:8000", PhotoDir: "/photos",
-		WallHosts: []string{"home.local.example.ch", "wall.local.example.ch"},
+		WallHosts:    []string{"home.local.example.ch", "wall.local.example.ch"},
+		AllowedHosts: []string{"nas.example.lan", "192.168.1.5"},
 	}
 	if !reflect.DeepEqual(found, want) {
 		t.Errorf("found %+v\nwant  %+v", found, want)
@@ -165,6 +167,7 @@ func TestTheSummarySaysWhatIsOn(t *testing.T) {
 	const (
 		noAudience = "CF_TEAM_DOMAIN is set but CF_AUDIENCE isn't: nobody can log in from outside"
 		openWall   = "The wall shows events or photos without a login: set WALL_HOSTS to the hub's name at home"
+		anyName    = "The login answers under any name: set COOKIE_DOMAIN or ALLOWED_HOSTS to the hub's names at home"
 	)
 	mails := map[string]string{
 		"RESEND_API_KEY": "key", "MAIL_FROM": "hub@example.org", "HUB_PUBLIC_URL": "https://home.local.example.ch",
@@ -175,12 +178,14 @@ func TestTheSummarySaysWhatIsOn(t *testing.T) {
 		info     string
 		warnings []string
 	}{
-		{"nothing", nil, "Login from outside: off. Mails: off.", nil},
+		{"nothing", nil, "Login from outside: off. Mails: off.", []string{anyName}},
+		{"named", map[string]string{"COOKIE_DOMAIN": "local.example.ch"}, "Login from outside: off. Mails: off.", nil},
+		{"named otherwise", map[string]string{"ALLOWED_HOSTS": "nas"}, "Login from outside: off. Mails: off.", nil},
 		{"mails", mails, "Login from outside: off. Mails: on.", nil},
-		{"outside", map[string]string{"CF_TEAM_DOMAIN": "x", "CF_AUDIENCE": "y"}, "Login from outside: on. Mails: off.", nil},
-		{"half of outside", map[string]string{"CF_TEAM_DOMAIN": "x"}, "Login from outside: off. Mails: off.", []string{noAudience}},
-		{"an open wall", map[string]string{"PHOTO_DIR": "/photos"}, "Login from outside: off. Mails: off.", []string{openWall}},
-		{"an open calendar", map[string]string{"PLANNER_URL": "http://planner"}, "Login from outside: off. Mails: off.", []string{openWall}},
+		{"outside", map[string]string{"CF_TEAM_DOMAIN": "x", "CF_AUDIENCE": "y"}, "Login from outside: on. Mails: off.", []string{anyName}},
+		{"half of outside", map[string]string{"CF_TEAM_DOMAIN": "x"}, "Login from outside: off. Mails: off.", []string{noAudience, anyName}},
+		{"an open wall", map[string]string{"PHOTO_DIR": "/photos"}, "Login from outside: off. Mails: off.", []string{openWall, anyName}},
+		{"an open calendar", map[string]string{"PLANNER_URL": "http://planner"}, "Login from outside: off. Mails: off.", []string{openWall, anyName}},
 		{"a closed wall", map[string]string{"PHOTO_DIR": "/photos", "WALL_HOSTS": "home"}, "Login from outside: off. Mails: off.", nil},
 	} {
 		logged := summary(t, c.env)
@@ -192,5 +197,27 @@ func TestTheSummarySaysWhatIsOn(t *testing.T) {
 		if n := strings.Count(logged, "level=WARN"); n != len(c.warnings) {
 			t.Errorf("%s: %d warnings, want %d: %s", c.name, n, len(c.warnings), logged)
 		}
+	}
+}
+
+// The hub's names at home (hub hardening 2026-12-17, point 4)
+func TestOwnHost(t *testing.T) {
+	s := from(t, map[string]string{
+		"COOKIE_DOMAIN": ".Local.Example.ch", "HUB_PUBLIC_URL": "https://Hub.example.net:8443/x", "WALL_HOSTS": "wall.lan",
+		"ALLOWED_HOSTS": "nas.lan",
+	})
+	for host, want := range map[string]bool{
+		"local.example.ch": true, "home.local.example.ch:443": true, "HOME.LOCAL.EXAMPLE.CH.": true,
+		"hub.example.net": true, "hub.example.net:8443": true, "wall.lan": true, "nas.lan:80": true,
+		"localhost": true, "127.0.0.1:8000": true, "[2001:db8::1]:443": true, "[::1]": true,
+		"evil.example": false, "example.ch": false, "xlocal.example.ch": false, "local.example.ch.evil.example": false,
+		"nas.lan.evil.example": false, "localhost.evil.example": false, "": false, ":80": false,
+	} {
+		if got := s.OwnHost(host); got != want {
+			t.Errorf("%q: %v, want %v", host, got, want)
+		}
+	}
+	if !from(t, nil).OwnHost("evil.example") {
+		t.Error("without any name set, a name is refused")
 	}
 }

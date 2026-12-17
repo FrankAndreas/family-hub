@@ -31,6 +31,8 @@ services:
       # The login cookie's domain, e.g. local.<domain>: every app at home gets it,
       # the addresses through Cloudflare never do. See README_DOCKER.md
       - COOKIE_DOMAIN=${COOKIE_DOMAIN:-}
+      # More names of the hub at home (e.g. diskstation); see README_DOCKER.md
+      - ALLOWED_HOSTS=${ALLOWED_HOSTS:-}
       # Cloudflare Access for logins from outside; empty = outside requests are refused
       - CF_TEAM_DOMAIN=${CF_TEAM_DOMAIN:-}
       - CF_AUDIENCE=${CF_AUDIENCE:-}

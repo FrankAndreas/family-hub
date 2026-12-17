@@ -65,6 +65,8 @@ func (s *server) registerLogin() {
 	// sends mails (a forgotten PIN, confirming an address)
 	register(s, open, huma.Operation{
 		OperationID: "public-config", Method: http.MethodGet, Path: "/api/config",
+		// From outside too, but at home only under the hub's names, as the login screen
+		Middlewares: huma.Middlewares{s.requireOwnHost},
 	}, func(context.Context, *struct{}) (*configOutput, error) {
 		out := &configOutput{}
 		out.Body.DefaultLanguage, out.Body.Mails = s.Settings.DefaultLanguage, s.Mailer.Configured()
