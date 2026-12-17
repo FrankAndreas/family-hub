@@ -94,13 +94,13 @@ func (p *Pins) Change(ctx context.Context, checked q.Person, pin string, wrong e
 			return wrong
 		}
 		if err != nil {
-			return failed(ctx, "reading the person", err)
+			return apierr.Failed(ctx, "reading the person", err)
 		}
 		if err := SetNew(ctx, tx, checked.ID, hash); err != nil {
-			return failed(ctx, "storing the new PIN", err)
+			return apierr.Failed(ctx, "storing the new PIN", err)
 		}
 		if changed, err = tx.PersonByID(ctx, checked.ID); err != nil {
-			return failed(ctx, "reading the person", err)
+			return apierr.Failed(ctx, "reading the person", err)
 		}
 		return nil
 	})
@@ -118,7 +118,7 @@ func (p *Pins) Authenticate(ctx context.Context, name, pin, device string) (q.Pe
 		return q.Person{}, wrong
 	}
 	if err != nil {
-		return q.Person{}, failed(ctx, "looking up a name", err)
+		return q.Person{}, apierr.Failed(ctx, "looking up a name", err)
 	}
 	if person, err = p.Check(ctx, person.ID, pin, device, wrong); err != nil {
 		return q.Person{}, err
@@ -179,12 +179,12 @@ func (p *Pins) Check(ctx context.Context, personID int64, pin, device string, wr
 		}
 		if known != nil {
 			if err := tx.SetDeviceTries(ctx, q.SetDeviceTriesParams{FailedLogins: 0, ID: known.ID}); err != nil {
-				return failed(ctx, "clearing a browser's wrong PINs", err)
+				return apierr.Failed(ctx, "clearing a browser's wrong PINs", err)
 			}
 		}
 		person, err = tx.SetTries(ctx, q.SetTriesParams{ID: personID})
 		if err != nil {
-			return failed(ctx, "clearing the wrong PINs", err)
+			return apierr.Failed(ctx, "clearing the wrong PINs", err)
 		}
 		return nil
 	})
@@ -221,7 +221,7 @@ func find(ctx context.Context, tx *q.Queries, personID int64, device string) (q.
 		return q.Person{}, nil, err
 	}
 	if err != nil {
-		return q.Person{}, nil, failed(ctx, "reading the person", err)
+		return q.Person{}, nil, apierr.Failed(ctx, "reading the person", err)
 	}
 	known, err := knownDevice(ctx, tx, personID, device)
 	return person, known, err
@@ -236,7 +236,7 @@ func knownDevice(ctx context.Context, tx *q.Queries, personID int64, secret stri
 		return nil, nil
 	}
 	if err != nil {
-		return nil, failed(ctx, "looking up the browser", err)
+		return nil, apierr.Failed(ctx, "looking up the browser", err)
 	}
 	return &known, nil
 }
@@ -261,7 +261,7 @@ func countWrong(ctx context.Context, tx *q.Queries, person q.Person, known *q.Kn
 		_, err = tx.SetTries(ctx, tries)
 	}
 	if err != nil {
-		return failed(ctx, "counting a wrong PIN", err)
+		return apierr.Failed(ctx, "counting a wrong PIN", err)
 	}
 	return nil
 }
@@ -288,10 +288,10 @@ func (p *Pins) RememberDevice(ctx context.Context, personID int64, secret string
 		if err := tx.AddKnownDevice(ctx, q.AddKnownDeviceParams{
 			PersonID: personID, SecretHash: secretHash(secret), CreatedAt: db.Time{Time: p.now()},
 		}); err != nil {
-			return failed(ctx, "remembering the browser", err)
+			return apierr.Failed(ctx, "remembering the browser", err)
 		}
 		if err := tx.ForgetOldDevices(ctx, q.ForgetOldDevicesParams{PersonID: personID, Keep: MaxDevices}); err != nil {
-			return failed(ctx, "forgetting old browsers", err)
+			return apierr.Failed(ctx, "forgetting old browsers", err)
 		}
 		return nil
 	})
@@ -304,13 +304,4 @@ func (p *Pins) RememberDevice(ctx context.Context, personID int64, secret string
 func secretHash(secret string) string {
 	sum := sha256.Sum256([]byte(secret))
 	return hex.EncodeToString(sum[:])
-}
-
-// failed is a fault of the database, or the end of the request if that is what stopped the query, whatever the driver
-// calls it (apierr doesn't log that as a fault).
-func failed(ctx context.Context, doing string, err error) error {
-	if ctx.Err() != nil {
-		return ctx.Err()
-	}
-	return fmt.Errorf("%s: %w", doing, err)
 }

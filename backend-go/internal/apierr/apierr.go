@@ -5,6 +5,7 @@ package apierr
 import (
 	"context"
 	"errors"
+	"fmt"
 	"log/slog"
 	"net/http"
 	"strconv"
@@ -47,6 +48,15 @@ func New(status int, code string, params map[string]any) error {
 		detail[k] = v
 	}
 	return &Error{Status: status, Detail: detail}
+}
+
+// Failed is a fault of the database, or the end of the request if that is what stopped the query, whatever the driver
+// calls it (Write doesn't log that as a fault).
+func Failed(ctx context.Context, doing string, err error) error {
+	if ctx.Err() != nil {
+		return ctx.Err()
+	}
+	return fmt.Errorf("%s: %w", doing, err)
 }
 
 // Write answers err where no handler returns it (a middleware): an *Error as it is, anything else as Huma's 500,

@@ -4,9 +4,9 @@ import (
 	"context"
 	"database/sql"
 	"errors"
-	"fmt"
 	"time"
 
+	"github.com/frankandreas/family-hub/backend/internal/apierr"
 	"github.com/frankandreas/family-hub/backend/internal/db"
 	"github.com/frankandreas/family-hub/backend/internal/db/q"
 )
@@ -21,7 +21,7 @@ func AppByKey(ctx context.Context, conn *sql.DB, key string) (q.Tile, bool, erro
 		return q.Tile{}, false, nil
 	}
 	if err != nil {
-		return q.Tile{}, false, failed(ctx, "looking up an app", err)
+		return q.Tile{}, false, apierr.Failed(ctx, "looking up an app", err)
 	}
 	return tile, true, nil
 }
@@ -30,7 +30,7 @@ func AppByKey(ctx context.Context, conn *sql.DB, key string) (q.Tile, bool, erro
 func PeopleOfApp(ctx context.Context, conn *sql.DB, tileID int64) ([]q.Person, error) {
 	people, err := q.New(conn).PeopleOfApp(ctx, tileID)
 	if err != nil {
-		return nil, failed(ctx, "reading an app's people", err)
+		return nil, apierr.Failed(ctx, "reading an app's people", err)
 	}
 	return people, nil
 }
@@ -43,7 +43,7 @@ func UseApp(ctx context.Context, conn *sql.DB, tileID, personID int64, now time.
 		return false, nil
 	}
 	if err != nil {
-		return false, failed(ctx, "looking up who may use an app", err)
+		return false, apierr.Failed(ctx, "looking up who may use an app", err)
 	}
 	if last.Valid && now.Sub(last.V.Time) < useResolution {
 		return true, nil
@@ -58,16 +58,7 @@ func NoteUse(ctx context.Context, conn *sql.DB, tileID, personID int64, now time
 		Now: db.NullTime{V: db.Time{Time: now}, Valid: true}, TileID: tileID, PersonID: personID,
 	})
 	if err != nil {
-		return failed(ctx, "noting the use of an app", err)
+		return apierr.Failed(ctx, "noting the use of an app", err)
 	}
 	return nil
-}
-
-// failed is the error of a query whose request may have gone away: then it is that, whatever the driver calls it, which
-// is no fault of the database and not logged as one (apierr).
-func failed(ctx context.Context, doing string, err error) error {
-	if ctx.Err() != nil {
-		return ctx.Err()
-	}
-	return fmt.Errorf("%s: %w", doing, err)
 }
