@@ -18,6 +18,10 @@ UPDATE pin_resets SET used_at = sqlc.arg(now)
 WHERE token_hash = sqlc.arg(token_hash) AND used_at IS NULL AND expires_at >= sqlc.arg(now)
 RETURNING person_id;
 
+-- name: PINResetOpen :one
+-- Whether the link with this token (its hash) still works; ClaimPINReset is what uses it.
+SELECT EXISTS (SELECT 1 FROM pin_resets WHERE token_hash = sqlc.arg(token_hash) AND used_at IS NULL AND expires_at >= sqlc.arg(now));
+
 -- name: ClaimEmailConfirm :one
 -- As ClaimPINReset.
 UPDATE email_confirms SET used_at = sqlc.arg(now)

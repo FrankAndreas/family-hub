@@ -305,3 +305,31 @@ func TestAnswerDoesntWaitForTheMail(t *testing.T) {
 		t.Errorf("mails to %q", got)
 	}
 }
+
+// Hub hardening 2026-12-17, point 3: two open links of one person, used at the same moment, can't both set a PIN. Using
+// one ends the others in the same transaction as the new PIN, so the second gets the answer of a used link. Real
+// requests in two goroutines on the hub's one connection (_txlock=immediate); go test -race.
+func TestTwoLinksOfOnePersonAtTheSameMoment(t *testing.T) {
+	w := withMails(t)
+	for round := range 10 {
+		// Old links don't count towards the next round's limit per hour
+		w.Exec("DELETE FROM pin_resets")
+		ask(w.Device(), "Admin")
+		ask(w.Device(), "Admin")
+		mails := w.Mails()
+		tokens := []string{
+			apitest.LinkToken(t, "reset-pin", mails[len(mails)-2].Text), apitest.LinkToken(t, "reset-pin", mails[len(mails)-1].Text),
+		}
+		which := make(chan string, 2)
+		which <- tokens[0]
+		which <- tokens[1]
+		got := statuses(2, func() *apitest.Response { return confirmReset(w.Device(), <-which) })
+		if !slices.Equal(got, []int{200, 400}) {
+			t.Errorf("round %d: answered %v", round, got)
+		}
+		var open int
+		if err := w.DB.QueryRow("SELECT count(*) FROM pin_resets WHERE used_at IS NULL").Scan(&open); err != nil || open != 0 {
+			t.Errorf("round %d: %d links still open (%v)", round, open, err)
+		}
+	}
+}
