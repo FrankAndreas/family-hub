@@ -147,6 +147,8 @@ func (a *app) serve(ctx context.Context, listener net.Listener, grace time.Durat
 	if err := srv.Shutdown(stopping); err != nil {
 		slog.Warn("Requests were still running at the stop and are cut off", "error", err)
 		srv.Close()
+		// Requests that outlast the grace (a queued PIN check, say) may still reach the database after the close below
+		// and log "sql: database is closed"; the process exits anyway and SQLite's journal covers what they left.
 	}
 	if !a.mails.Wait(stopping) {
 		slog.Warn("Mails were still waiting at the stop and are lost")
