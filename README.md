@@ -78,8 +78,9 @@ headers and `X-Forwarded-Method`/`-Uri`). The answer is `200` with `X-Hub-User` 
 and `X-Hub-Name`; `401` not logged in, `403` no access, `404` unknown key. The gate hands any other answer to the
 browser as is. Logins are read as for `/api/session`, except that **the `Authorization` header is ignored**: it is the
 app's own. A page load (GET, `Accept: text/html`, no `Upgrade`) at home with no login, or one in its last week, gets a
-`302` to `<hub>/?next=<the app's page>` instead (`HUB_PUBLIC_URL` must be set); the second kind sets `hub_renew_tried`
-for a day so the detour happens once. From outside there is never a redirect, Cloudflare Access does the login there.
+`302` to `<hub>/?next=<the app's page>` instead (`HUB_PUBLIC_URL` must be set); the second kind sets
+`__Host-hub_renew_tried` (`hub_renew_tried` over plain http) for a day so the detour happens once. From outside there
+is never a redirect, Cloudflare Access does the login there.
 
 The hub's tokens are EdDSA JWTs (`iss` `family-hub`, `sub` the person's id). The hub renews a login in use by
 setting the cookie again with a later `exp` (same `jti`), so an app reads the cookie on every request rather than
@@ -106,8 +107,9 @@ keys out of reach: don't cache it, so it ends as soon as that is fixed. A 401 fr
 error instead of going to the hub's home address, which is out of reach there (Cloudflare asks for its e-mail code by
 itself).
 
-Managing the hub (people, PINs, apps) needs a second cookie, `hub_manage`, that only the hub's own address gets: a
-`hub_session` an app passes on or leaks logs into the apps, but manages nothing.
+Managing the hub (people, PINs, apps) needs a second cookie, `__Host-hub_manage` (`hub_manage` over plain http), that
+only the hub's own address gets and only it can set: a `hub_session` an app passes on or leaks logs into the apps, but
+manages nothing.
 
 Not logged in: send the person to `https://home.local.<domain>/?next=<the app's address>`. After the login the hub
 sends them back, if the address belongs to an app on its start page; someone still logged in goes back at once.

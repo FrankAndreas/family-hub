@@ -73,7 +73,7 @@ func (s *server) registerGate() {
 		if !access {
 			return plainText(http.StatusForbidden, texts.access), nil
 		}
-		if canGoToHub && auth.Cookie(r, auth.RenewMarkerCookie) == "" && s.Auth.EndsSoon(auth.Cookie(r, auth.SessionCookie)) {
+		if canGoToHub && !s.Auth.RenewalTried(r) && s.Auth.EndsSoon(auth.Cookie(r, auth.SessionCookie)) {
 			// The hub renews a login that comes to it (auth.Renew) and sends the browser straight back
 			out, header := s.viaHub(tile, r), http.Header{}
 			s.Auth.MarkRenewal(header)

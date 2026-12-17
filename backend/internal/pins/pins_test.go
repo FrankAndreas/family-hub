@@ -209,6 +209,45 @@ func TestTheDeviceCookieStaysWithTheHub(t *testing.T) {
 	}
 }
 
+// Over https the device cookie is __Host-hub_device, which another app on the family's domain can't set. A browser
+// known under the old name stays known: the hub takes the old cookie once, if it is a browser the person logged in with,
+// and moves it to the new name.
+func TestAKnownBrowserMovesToTheNewName(t *testing.T) {
+	w := apitest.New(t, map[string]string{"COOKIE_DOMAIN": "local.example.ch", "COOKIE_INSECURE": ""})
+	w.Login(apitest.Admin)
+	secret := w.Cookie("__Host-hub_device")
+	if len(secret) != 43 {
+		t.Fatalf("secret %q, want a __Host- cookie", secret)
+	}
+	w.SetCookie("__Host-hub_device", "")
+	w.SetCookie(auth.DeviceCookie, secret)
+	wrongPINs(t, w.Device())
+	got := w.Login(apitest.Admin)
+	if moved := got.Cookies()["__Host-hub_device"]; moved == nil || moved.Value != secret || moved.Path != "/" {
+		t.Errorf("%v, want the secret under the new name", moved)
+	}
+	if old := got.Cookies()[auth.DeviceCookie]; old == nil || old.MaxAge >= 0 {
+		t.Errorf("%v, want the old name deleted", old)
+	}
+}
+
+// A secret under the old name that the person's browser never had (another app at home may have planted it, to know
+// a browser's secret and get past the lock) is never taken.
+func TestAnUnknownOldDeviceCookieIsNotTaken(t *testing.T) {
+	w := apitest.New(t, map[string]string{"COOKIE_DOMAIN": "local.example.ch", "COOKIE_INSECURE": ""})
+	planted := strings.Repeat("p", 43)
+	w.SetCookie(auth.DeviceCookie, planted)
+	got := w.Login(apitest.Admin)
+	if c := got.Cookies()["__Host-hub_device"]; c == nil || c.Value == planted || len(c.Value) != 43 {
+		t.Errorf("%v, want a new secret", c)
+	}
+	// Nor does a planted one get past the lock
+	wrongPINs(t, w.Device())
+	other := w.Device()
+	other.SetCookie(auth.DeviceCookie, planted)
+	wantLocked(t, other.TryLogin(apitest.Admin, apitest.AdminPIN), 15)
+}
+
 func TestKnownDevicesAreCapped(t *testing.T) {
 	w := apitest.New(t, nil)
 	first := w.Device()

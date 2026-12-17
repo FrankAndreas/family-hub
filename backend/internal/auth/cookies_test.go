@@ -48,17 +48,60 @@ func TestCookiesAsPython(t *testing.T) {
 	}
 	for _, c := range cases {
 		cookies := auth.Cookies{Domain: c.Domain, Secure: c.Secure}
-		wantCookie(t, cookies.Session(value(t, c.Session)), c.Session)
-		wantCookie(t, cookies.Manage(value(t, c.Manage)), c.Manage)
-		wantCookie(t, cookies.Device(value(t, c.Device)), c.Device)
-		wantCookie(t, cookies.RenewMarker(), c.RenewMarker)
-		cleared := cookies.Clear()
-		if len(cleared) != len(c.Clear) {
-			t.Fatalf("%d cookies cleared, want %d", len(cleared), len(c.Clear))
+		// Over https the hub's own cookies have the __Host- prefix, and so the path / (see TestHubOnlyCookiesAreHostOnly)
+		hostOnly := func(line string) string {
+			if !c.Secure {
+				return line
+			}
+			return auth.HostPrefix + strings.Replace(line, "Path=/api", "Path=/", 1)
 		}
-		for i, line := range c.Clear {
+		wantCookie(t, cookies.Session(value(t, c.Session)), c.Session)
+		wantCookie(t, cookies.Manage(value(t, c.Manage)), hostOnly(c.Manage))
+		wantCookie(t, cookies.Device(value(t, c.Device)), hostOnly(c.Device))
+		wantCookie(t, cookies.RenewMarker(), hostOnly(c.RenewMarker))
+		cleared := cookies.Clear()
+		want := []string{c.Clear[0], hostOnly(c.Clear[1])}
+		if c.Secure {
+			// and the old name's goes too
+			want = append(want, c.Clear[1])
+		}
+		if len(cleared) != len(want) {
+			t.Fatalf("%d cookies cleared, want %d", len(cleared), len(want))
+		}
+		for i, line := range want {
 			wantCookie(t, cleared[i], line)
 		}
+	}
+}
+
+// Another app on the family's domain (COOKIE_DOMAIN) can set cookies for the hub's address too. One with the __Host-
+// prefix only the hub itself can set (and the browser keeps it only Secure, without a domain, for the path /). The
+// login stays hub_session, for every app at home: they read it by this name.
+func TestHubOnlyCookiesAreHostOnly(t *testing.T) {
+	cookies := auth.Cookies{Domain: "local.example.ch", Secure: true}
+	for _, c := range []*http.Cookie{cookies.Manage("m"), cookies.Device("d"), cookies.RenewMarker()} {
+		if !strings.HasPrefix(c.Name, "__Host-") || c.Domain != "" || c.Path != "/" || !c.Secure || c.Valid() != nil {
+			t.Errorf("%s, want a __Host- cookie", c)
+		}
+	}
+	if c := cookies.Session("s"); c.Name != "hub_session" || c.Domain != "local.example.ch" {
+		t.Errorf("%s, want hub_session for the domain", c)
+	}
+	// The old names go when the new ones are set
+	for name, path := range map[string]string{"hub_manage": "/api", "hub_device": "/api", "hub_renew_tried": "/"} {
+		if c := cookies.Retired(name); c == nil || c.Name != name || c.Path != path || c.MaxAge >= 0 || c.Domain != "" {
+			t.Errorf("%s: %v, want its deletion", name, c)
+		}
+	}
+	// Over plain http (development, tests) browsers refuse the prefix: the old names stay
+	plain := auth.Cookies{Domain: "local.example.ch"}
+	for _, c := range []*http.Cookie{plain.Manage("m"), plain.Device("d"), plain.RenewMarker()} {
+		if strings.HasPrefix(c.Name, "__Host-") || c.Path == "/api" && c.Name == "hub_renew_tried" {
+			t.Errorf("%s, want the old name", c)
+		}
+	}
+	if c := plain.Retired("hub_manage"); c != nil {
+		t.Errorf("%s: the cookie in use would go", c)
 	}
 }
 

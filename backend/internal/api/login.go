@@ -1,6 +1,7 @@
 package api
 
 import (
+	"cmp"
 	"context"
 	"net/http"
 
@@ -91,10 +92,24 @@ func (s *server) registerLogin() {
 	register(s, atHome, huma.Operation{
 		OperationID: "login", Method: http.MethodPost, Path: "/api/login",
 	}, func(ctx context.Context, in *loginInput) (*meOutput, error) {
-		device, header := s.Auth.DeviceSecret(request(ctx)), http.Header{}
-		p, err := s.Pins.Authenticate(ctx, in.Body.Name, in.Body.PIN, device)
+		r, header := request(ctx), http.Header{}
+		device, old := s.Auth.DeviceSecret(r), ""
+		if device == "" {
+			old = s.Auth.OldDeviceSecret(r)
+		}
+		p, err := s.Pins.Authenticate(ctx, in.Body.Name, in.Body.PIN, cmp.Or(device, old))
 		if err != nil {
 			return nil, err
+		}
+		if old != "" {
+			// Under the old name another app at home may have planted it: only a browser the person had is taken
+			known, err := s.Pins.Knows(ctx, p.ID, old)
+			if err != nil {
+				return nil, err
+			}
+			if known {
+				device = old
+			}
 		}
 		if device, err = s.Pins.RememberDevice(ctx, p.ID, device); err != nil {
 			return nil, err

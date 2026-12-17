@@ -59,6 +59,20 @@ It sits next to the other family apps on one NAS (budget 8081, job tracking 8082
    the gates and the health check ask the hub under its container name: they are never refused.
 4. Open `https://home.local.<domain>` and save it to the home screen of the iPad and the phones.
 
+**Cookies another app at `*.local.<domain>` can't plant.** Every app under `local.<domain>` may set cookies for the
+whole domain, the hub's address included. The hub's own cookies therefore have names a browser takes only from the
+hub's address itself: `__Host-hub_manage` (managing), `__Host-hub_device` (a browser somebody logged in with, which
+wrong PINs from elsewhere don't lock) and `__Host-hub_renew_tried` (on an app's address, set by the gate's answer).
+The login, `hub_session`, keeps its name, as the apps read it: an app can set it only to a login it has itself (it
+gets the token of whoever uses it), which can log a browser into somebody else's account but never manages the hub.
+When this version first runs:
+- people who manage the hub (parents) see "Log in again to change this" once and type their PIN; the login itself
+  stays;
+- a browser known under the old `hub_device` stays known: the hub moves it to the new name at its next login, but
+  only if the person logging in used that browser before;
+- with `COOKIE_INSECURE=1` (plain http, development only) the names stay the old ones, as browsers refuse `__Host-`
+  there.
+
 ### First login
 
 On an empty database the backend creates the parent **Admin** with a random 4-digit PIN, printed once in its log:

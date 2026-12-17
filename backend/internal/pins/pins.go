@@ -272,6 +272,12 @@ func lockFor(lockouts int64) time.Duration {
 	return min(lockDuration<<doubled, maxLockDuration)
 }
 
+// Knows tells whether the person logged in with the browser of this secret before.
+func (p *Pins) Knows(ctx context.Context, personID int64, secret string) (bool, error) {
+	known, err := knownDevice(ctx, q.New(p.db), personID, secret)
+	return known != nil, err
+}
+
 // RememberDevice makes this browser known for the person, after a correct login. kept is the secret for its cookie: the
 // one it has, or a new one ("" was given).
 func (p *Pins) RememberDevice(ctx context.Context, personID int64, secret string) (kept string, err error) {
