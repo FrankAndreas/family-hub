@@ -2,10 +2,6 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { expect, type Page } from '@playwright/test';
 
-// The Python with the backend's packages; a path is made absolute (Python warns about relative ones with "..")
-const configured = process.env.E2E_PYTHON ?? 'python3';
-export const PYTHON = configured.includes('/') ? path.resolve(configured) : configured;
-
 export const ADMIN_PIN = '1111';
 
 // The hub writes its mails here in the tests (MAIL_OUTBOX) instead of sending them

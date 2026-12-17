@@ -3,7 +3,8 @@
 # wrong, and nights without news. Each case looks at the running image, the people in the database and the exit code.
 #   scripts/test-nas-update.sh [case...]      (default: all; the names are at the end of this file)
 # PART=2/3: only the second of three parts (they can run at once, each with a PORT of its own; all take about 20 minutes).
-# PYTHON_IMAGE, GO_IMAGE: backend images to use instead of building them; NAS_UPDATE: another script to test;
+# GO_IMAGE: the Go backend's image to use instead of building it from backend/; PYTHON_IMAGE: the Python one's instead of
+# the last one published (backend:sha-3d12214, pulled unless already there); NAS_UPDATE: another script to test;
 # COMPOSE_V1=1: with docker-compose 1.29 (from its Docker image), as on an older DSM, instead of "docker compose". It can't
 # replace containers on Docker 25 or newer, so this needs an older one, such as the image docker:20.10-dind.
 #
@@ -56,8 +57,11 @@ take() { # <name> <image given or empty> <folder to build>
     if [ -n "$2" ]; then docker tag "$2" "$run/$1"; else docker build -q -t "$run/$1" "$3" >/dev/null; fi
 }
 echo "== Images"
-take python "${PYTHON_IMAGE:-}" "$root/backend"
-take go "${GO_IMAGE:-}" "$root/backend-go"
+# Python is no longer in the repository: its last image, as installations that still run it have it
+python_image="${PYTHON_IMAGE:-ghcr.io/frankandreas/family-hub/backend:sha-3d12214}"
+docker image inspect "$python_image" >/dev/null 2>&1 || docker pull -q "$python_image" >/dev/null
+take python "$python_image" ""
+take go "${GO_IMAGE:-}" "$root/backend"
 # The frontend's nginx with its real settings, without the page
 nginx="$(sed -n 's/^FROM \(nginx[^ ]*\).*/\1/p' "$root/frontend/Dockerfile")"
 for version in one two; do
@@ -95,6 +99,16 @@ ENTRYPOINT ["sh", "/broken.sh"]
 CMD ["$how"]
 EOF
 done
+
+# --- the healthcheck -------------------------------------------------------------------------------------------------
+# The repository's asks the Go backend alone. Most cases switch between the two backends, as an installation that comes
+# from Python does: they take the line README_DOCKER.md gives it ("Coming from the Python backend"), which fits both
+own_test='test: [ "CMD", "hub", "healthcheck" ]'
+both_test=$(grep -o 'test: \[ "CMD-SHELL", "hub healthcheck .*' "$root/README_DOCKER.md" || true)
+if [ -z "$both_test" ] || ! grep -qF "$own_test" "$root/docker-compose.yml"; then
+    echo "the healthcheck lines aren't in README_DOCKER.md and docker-compose.yml as this script expects" >&2
+    exit 1
+fi
 
 # --- docker, as the script sees it -----------------------------------------------------------------------------------
 # One stand-in for both "docker" and "docker-compose". The file "fault" says what goes wrong in this run of the script.
@@ -216,7 +230,8 @@ print(*(name for name, in sqlite3.connect(f"file:{sys.argv[1]}?mode=ro", uri=Tru
 name_image() { sed -i "s|image: $run/backend.*|image: $run/$1:latest|" "$app/compose.yaml"; } # in the compose file
 publish() { docker tag "$run/$1" "$run/$2:latest"; } # <image> <name>: the name stands for this image now
 
-start() { # <image> <name>: a hub with this backend image under this name, Annika in it, and nothing updated yet
+start() { # <image> <name> [own]: a hub with this backend image under this name, Annika in it, and nothing updated yet;
+    # with "own" the compose file keeps the repository's healthcheck, which asks the Go backend alone
     echo "   - starting with $1"
     remove_containers
     rm -rf "${app:?}"/* "$app/.env" "$tmp/fault" "$tmp/calls"
@@ -225,6 +240,11 @@ start() { # <image> <name>: a hub with this backend image under this name, Annik
     sed -e "s|ghcr.io/frankandreas/family-hub/|$run/|" -e "s|container_name: hub-|container_name: $run-|" \
         -e '/^    build:/,/^    container_name:/{/container_name/!d}' -e 's/interval: 30s/interval: 2s/' \
         "$root/docker-compose.yml" > "$app/compose.yaml"
+    if [ "${3:-}" != own ]; then
+        local text
+        text=$(<"$app/compose.yaml")
+        printf '%s\n' "${text//"$own_test"/"$both_test"}" > "$app/compose.yaml"
+    fi
     printf 'PUID=%s\nPGID=%s\nPORT=127.0.0.1:%s\nINITIAL_ADMIN_PIN=%s\nCONTAINER_PREFIX=%s\n' \
         "$(id -u)" "$(id -g)" "$port" "$PIN" "$run" > "$app/.env"
     mkdir -p "$app/data/photo-cache"
@@ -353,20 +373,21 @@ crashing_go_to_python() { # the way back from a Go backend that keeps restarting
 }
 
 go_to_broken_go() {
-    start go backend-go
+    start go backend-go own
     publish go-rename backend-go
     update late-write
     same "exit code" "$code" 1
     says "rolled back to the previous version, which is healthy"
     backend_is go
+    same "Docker's healthcheck, the repository's" "$(container backend '{{.State.Health.Status}}')" healthy
     same "people, with the old name" "$(people)" "Admin Annika Late"
     untouched
 }
 
 nothing_new() {
     local before which
-    for which in "python backend" "go backend-go"; do
-        # shellcheck disable=SC2086  # two words, split on purpose
+    for which in "python backend" "go backend-go own"; do
+        # shellcheck disable=SC2086  # words, split on purpose
         start $which
         before=$(restarts)
         update

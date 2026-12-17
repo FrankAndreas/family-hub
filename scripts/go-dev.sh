@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
 # Runs a command in the Go dev container, in go/ or the folder GO_DIR names (nothing is installed on the host).
 #   scripts/go-dev.sh go test ./...
-#   GO_DIR=backend-go scripts/go-dev.sh go test ./...
-#   GO_DIR=backend-go scripts/go-dev.sh sqlc generate
+#   GO_DIR=backend scripts/go-dev.sh go test ./...
+#   GO_DIR=backend scripts/go-dev.sh sqlc generate
 # The image is built from go/dev.Dockerfile on first use (Docker's cache makes later builds instant);
 # the Go module and build caches live in a named volume. The command runs as the host user, so files it
-# writes in the repo are yours.
+# writes in the repo are yours. GO_DEV_ARGS: more options for docker run (scripts/dev-backend.sh).
 set -euo pipefail
 
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"

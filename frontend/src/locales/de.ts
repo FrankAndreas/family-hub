@@ -76,7 +76,7 @@ const de = {
         confirmParent: '{{name}} wird Elternteil. Danach kann nur noch {{name}} selbst die eigenen Angaben, die PIN und die Rolle ändern, du nicht mehr. Speichern?',
         activeHint: 'Nicht aktiv: überall abgemeldet, nicht mehr in der Anmeldung und in den Apps. Die Daten bleiben; wer nicht mehr aktiv ist, lässt sich ganz löschen.',
         emailHint: 'Die Adresse gilt erst, wenn die Person den Link öffnet, den der Hub an sie schickt (zu Hause, innert 24 Stunden).',
-        emailHintNoMail: 'Der Hub verschickt keine E-Mails (nicht eingerichtet). Bestätige die Adresse auf dem NAS: python -m app.confirm_email <Name> (README_DOCKER.md).',
+        emailHintNoMail: 'Der Hub verschickt keine E-Mails (nicht eingerichtet). Bestätige die Adresse auf dem NAS: hub confirm-email <Name> (README_DOCKER.md).',
         language: 'Sprache',
         languageDefault: 'Standard ({{language}})',
         ownDetails: 'ändert die eigenen Angaben selbst',

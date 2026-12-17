@@ -248,11 +248,12 @@ wait_healthy() {
         [ "$(date +%s)" -lt "$deadline" ] || late=yes
         docker_says=$(docker inspect -f '{{if .State.Health}}{{.State.Health.Status}}{{else}}{{.State.Status}}{{end}}' "$(container_of backend)" 2>/dev/null)
         status="backend: ${docker_says:-missing}"
-        # An older compose file asks with Python, which the Go image doesn't have: Docker then calls a backend
-        # unhealthy that isn't. So the backend is asked, too
+        # An older compose file asks with Python, which the Go image doesn't have, and the current one asks with "hub",
+        # which the former Python image doesn't have: Docker then calls a backend unhealthy that isn't. So the backend
+        # is asked, too
         if [ "$docker_says" = healthy ] || { { [ "$docker_says" != starting ] || [ -n "$late" ]; } && backend_answers; }; then
             if frontend_answers; then
-                [ "$docker_says" = healthy ] || log "The backend answers that it is healthy, but Docker says \"$docker_says\": the healthcheck in $compose_file doesn't fit it (take the one from docker-compose.yml)"
+                [ "$docker_says" = healthy ] || log "The backend answers that it is healthy, but Docker says \"$docker_says\": the healthcheck in $compose_file doesn't fit it (README_DOCKER.md, \"Coming from the Python backend\")"
                 return 0
             fi
             status="backend: healthy, but the frontend doesn't lead to it"
@@ -274,8 +275,9 @@ needs_update() {
     [ "$running" != "$wanted" ]
 }
 
-# Writes a backup to stdout: a consistent copy, also while the backend is writing. The Go backend has a command for it
-# ("hub backup"), in the Python one its Python makes the copy. The container's sh looks which of the two it has.
+# Writes a backup to stdout: a consistent copy, also while the backend is writing. The backend has a command for it
+# ("hub backup"); in an installation that still runs the former Python backend, or went back to it (README_DOCKER.md,
+# "Coming from the Python backend"), its Python makes the copy. The container's sh looks which of the two it has.
 backup_sqlite() {
     # shellcheck disable=SC2016  # $0 (the Python code) is expanded by the container's sh
     backend_sh 'if command -v hub >/dev/null 2>&1; then exec hub backup -; else exec python -c "$0"; fi' '

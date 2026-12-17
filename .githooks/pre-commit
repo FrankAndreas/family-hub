@@ -28,10 +28,9 @@ if changed '^frontend/'; then
     (cd frontend && npm run --silent type-check && npm run --silent lint)
 fi
 
-if changed '^(backend|tests|client)/.*\.py$'; then
-    step "backend black, flake8, mypy"
-    py black --check backend tests client
-    py flake8 backend tests client --max-line-length=120 --extend-ignore=E203,W503
-    (cd backend && py mypy app --ignore-missing-imports)
+if changed '^(tests|client)/.*\.py$'; then
+    step "client black, flake8, mypy"
+    py black --check tests client
+    py flake8 tests client --max-line-length=120 --extend-ignore=E203,W503
     py mypy client/family_hub_client
 fi
