@@ -137,6 +137,9 @@ The first five were planned, the others were found while building and accepted. 
 
 **Requests**
 
+- **`PATCH /api/me` checks who is asking before it reads the body,** like every other route; Python reads the body first, so a
+  bad body from somebody not logged in gets 422 there and 401 here (stricter). The contract check needs no entry: it only
+  sends bad bodies when logged in, and not-logged-in calls with a good one, where both answer 401.
 - **A path with a slash at its end is a 404.** Python sends the browser on to the path without it; no page or app uses one.
 - **`/openapi.json`, `/docs` and `/redoc` don't exist.** Nothing uses them, and nginx never let them through.
 - **Numbers and true or false must be written as JSON's own.** Python also takes `"5"`, `"true"`, or 1 for true. The pages send

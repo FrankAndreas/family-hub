@@ -299,11 +299,17 @@ names another one, it keeps the old images as `:previous`, stops the backend, ma
 everything up to the stop), starts the new version and waits until the hub is healthy: the backend, and the frontend
 that leads to it (`logs/update.log`). The hub is away for a few seconds to a minute.
 
+**A stopped hub is started again.** On a quiet night (nothing new), and when the pull fails (no network, registry login), the
+script still starts the hub if it finds it stopped, e.g. after a power cut. Whoever stops the hub on purpose (for a
+restore, say) must switch the nightly task off first, or the next run starts it.
+
 **A broken update is undone at once.** The hub is the login of every family app, so a version that doesn't get
 healthy within 5 minutes is rolled back by the script: the previous images and the database from just before the
-update come back. What someone changed in the hub during those minutes is gone from it, also a "Log out" (log out again);
-the database as the new version left it is kept for a week as `db-backups/undone-….gz`, and the message names it. The
-run still fails, so the mail below tells you; until a fixed version is published, every night tries again and rolls back
+update come back. What someone changed in the hub since the backup is gone from it: usually the minutes of the update, but
+after a cut-off update that is undone later, possibly days. A rollback also brings back an old PIN, a deactivated person
+and logins that were ended with "Log out everywhere" (they count again), as well as a plain "Log out" (log out again);
+check PINs and inactive people afterwards. The database as the new version left it is kept for a week as
+`db-backups/undone-….gz`, and the message names it. The run still fails, so the mail below tells you; until a fixed version is published, every night tries again and rolls back
 again.
 
 **If undoing fails as well**, the script says `THE ROLLBACK FAILED TOO`, names the backup and leaves the backend stopped:
@@ -388,7 +394,7 @@ name back into `compose.yaml`: the task would install the Go backend again.
 ## Trying the Go backend
 
 The backend is also there written in Go, next to the Python one: the same API, database, key and settings, with less
-memory (on a laptop 44 MiB instead of 106, and 57 instead of 118 after showing photos). You change **one name** in
+memory (on a laptop 44 MiB instead of 103 at rest, and 51 instead of 118 after showing 12 photos). You change **one name** in
 `compose.yaml`, and the same name back if you don't like it. Nothing is converted. Plan half an hour when nobody needs
 the hub; it is away for about a minute per switch.
 
