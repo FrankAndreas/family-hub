@@ -153,6 +153,7 @@ const de = {
         network: 'Keine Verbindung zum Server.',
         invalid: 'Eine Angabe ist nicht gültig.',
         wrong_name_or_pin: 'Name oder PIN falsch',
+        bad_host: 'Unter dieser Adresse antwortet der Familien-Hub nicht. Öffne ihn unter seiner gewohnten Adresse (z. B. über das Lesezeichen auf dem Home-Bildschirm); soll auch diese gehen, gehört sie auf dem NAS in ALLOWED_HOSTS.',
         wrong_pin: 'Die bisherige PIN stimmt nicht.',
         locked_one: 'Zu viele falsche PINs. Versuche es in einer Minute wieder.',
         locked_other: 'Zu viele falsche PINs. Versuche es in {{minutes}} Minuten wieder.',

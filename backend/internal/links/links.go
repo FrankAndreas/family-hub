@@ -115,8 +115,9 @@ type Claimed struct {
 	Email    string
 }
 
-// Claim is the link this token opens, now used; false if it is unknown, used or expired. It stays used even when what
-// the caller does next fails.
+// Claim is the link this token opens, now used; false if it is unknown, used or expired. It is its own transaction, so
+// the link stays used even when what the caller does next fails (the address confirmation uses it). A reset link is
+// claimed with ClaimIn instead.
 func (l *Links) Claim(ctx context.Context, k Kind, token string) (claimed Claimed, ok bool, err error) {
 	err = db.InTx(ctx, l.db, func(tx *q.Queries) (err error) {
 		claimed, ok, err = l.ClaimIn(ctx, tx, k, token)
@@ -125,7 +126,9 @@ func (l *Links) Claim(ctx context.Context, k Kind, token string) (claimed Claime
 	return claimed, ok, err
 }
 
-// ClaimIn is Claim in the caller's transaction: the link is used only if it commits.
+// ClaimIn is Claim in the caller's transaction: the link is used only if it commits. A PIN reset claims its link in the
+// transaction that stores the new PIN and ends the person's other links, so if storing fails, the claim is rolled back
+// with it and the link still works.
 func (l *Links) ClaimIn(ctx context.Context, tx *q.Queries, k Kind, token string) (Claimed, bool, error) {
 	var claimed Claimed
 	var err error
