@@ -28,6 +28,9 @@ COPY --from=build /hub /usr/local/bin/hub
 WORKDIR /app
 # glibc's malloc: at most two arenas (instead of eight per core), so freed C memory (libvips) isn't kept in many
 ENV MALLOC_ARENA_MAX=2
+# libvips opens a file by what it holds, not by its name: an SVG or a PDF named .jpg would reach librsvg or poppler.
+# This refuses every loader that isn't meant for untrusted files (JPEG, PNG, HEIC and the like stay).
+ENV VIPS_BLOCK_UNTRUSTED=1
 USER appuser
 
 EXPOSE 8000
