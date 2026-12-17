@@ -406,15 +406,31 @@ not `hub serve`. Do this **before the next update**: disable the scheduled task,
    ```yaml
          - GOMEMLIMIT=64MiB
    ```
-2. Copy the current `scripts/nas-update.sh` into the folder and run it; `scripts/deploy-nas.sh` does both. It backs up the
-   database through the Python backend that is still running, then installs the Go one:
+2. Copy the current `scripts/nas-update.sh` into the folder (`scripts/deploy-nas.sh` copies it too, but runs it as well:
+   use it for step 4).
+3. **Bring the database to the last Python version first.** The Go backend needs the database at schema version `0010`,
+   which only the last Python image (`sha-3d12214`) makes; with any other version it doesn't start ("the database is at
+   version …, this backend needs 0010") and the script puts Python back. If the hub wasn't updated since 2026-12-16, or
+   you aren't sure, put the last Python image in the `image` line of the `backend` part, run the script once with
+   `--force` (Python updates the database at its start), and put the name back that was there before (e.g. `:latest`):
+   ```yaml
+       image: ghcr.io/frankandreas/family-hub/backend:sha-3d12214
+   ```
+   ```bash
+   sudo chmod +x /volume1/docker/family-hub/nas-update.sh
+   sudo /volume1/docker/family-hub/nas-update.sh --force    # "Update complete, backend healthy"
+   ```
+   ```yaml
+       image: ghcr.io/frankandreas/family-hub/backend:latest
+   ```
+4. Run the script. It backs up the database through the Python backend that is still running, then installs the Go one:
    ```bash
    sudo chmod +x /volume1/docker/family-hub/nas-update.sh
    sudo /volume1/docker/family-hub/nas-update.sh     # should end with "Update complete, backend healthy"
    ```
    If the Go backend doesn't get healthy within 5 minutes, the script puts Python and the database back by itself and
    ends with "rolled back to the previous version, which is healthy"; `logs/update.log` says why.
-3. Check that the family can log in, at home and from outside, and that the apps and the wall work. **Everyone may have to
+5. Check that the family can log in, at home and from outside, and that the apps and the wall work. **Everyone may have to
    log in again** after the switch; PINs stay as they are. Once you won't go back, the plain test from
    `docker-compose.yml` (`[ "CMD", "hub", "healthcheck" ]`) may replace the one from step 1.
 
@@ -430,4 +446,6 @@ What happens otherwise:
 **Back to Python**, if you must: the last Python image is **`ghcr.io/frankandreas/family-hub/backend:sha-3d12214`**
 (built from commit 3d12214). Put that tag in the `image` line of the `backend` part instead of `:latest`, with the test
 line from step 1, and run the script. Python and Go share the database, so nothing is converted; restore a backup only if
-"Rolling back an update by hand" says so. Stay on that tag only as long as you need to: it gets no more fixes.
+"Rolling back an update by hand" says so. Stay on that tag only as long as you need to: it gets no more fixes. To come
+forward to Go again, put `:latest` back in the `image` line (or `backend-go:latest`, if that is what it said before)
+and run the script; until then the scheduled task keeps Python, as the tag never changes.

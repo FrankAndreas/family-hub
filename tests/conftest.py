@@ -52,7 +52,11 @@ def hub_image() -> str:
     image = os.environ.get("HUB_IMAGE")
     if not image:
         image = "family-hub-backend:client-tests"
-        subprocess.run(["docker", "build", "-q", "-t", image, str(ROOT / "backend")], check=True, capture_output=True)
+        built = subprocess.run(
+            ["docker", "build", "-q", "-t", image, str(ROOT / "backend")], capture_output=True, text=True
+        )
+        if built.returncode != 0:
+            pytest.fail(f"docker build of backend/ failed:\n{built.stdout}{built.stderr}")
     return image
 
 
@@ -243,7 +247,7 @@ def hub(hub_image, cloudflare, tmp_path):
     port = _free_port()
     # fmt: off
     _docker(
-        "run", "-d", "--rm", "--name", name, "-p", f"127.0.0.1:{port}:8000", "--user", f"{os.getuid()}:{os.getgid()}",
+        "run", "-d", "--name", name, "-p", f"127.0.0.1:{port}:8000", "--user", f"{os.getuid()}:{os.getgid()}",
         "--add-host", f"{CF_HOST}:host-gateway", "-v", f"{data}:{data}", "-v", f"{ca}:/test-ca.pem:ro",
         *(arg for key, value in env.items() for arg in ("-e", f"{key}={value}")),
         hub_image,
@@ -259,8 +263,8 @@ def hub(hub_image, cloudflare, tmp_path):
             except OSError, ValueError:
                 pass
             if time.monotonic() > deadline:
-                logs = subprocess.run(["docker", "logs", name], capture_output=True, text=True).stderr
-                pytest.fail(f"the hub didn't start: {logs}")
+                logs = subprocess.run(["docker", "logs", name], capture_output=True, text=True)
+                pytest.fail(f"the hub didn't start:\n{logs.stdout}{logs.stderr}")
             time.sleep(0.2)
         yield running
     finally:
