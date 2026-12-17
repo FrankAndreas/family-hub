@@ -2,9 +2,12 @@ package wall_test
 
 import (
 	"bytes"
+	"compress/zlib"
 	"context"
+	"encoding/binary"
 	"errors"
 	"fmt"
+	"hash/crc32"
 	"image"
 	"image/color"
 	"image/jpeg"
@@ -293,6 +296,65 @@ func TestUnreadablePhotoIs404(t *testing.T) {
 	if names := f.cached(); len(names) != 0 {
 		t.Errorf("left in the cache: %q", names)
 	}
+}
+
+// A small file can hold a giant picture: an interlaced PNG is decoded whole, so one of 144 megapixels took the hub to
+// 500 MB. Its header alone tells its size, and one above the limit is refused before any pixel is decoded, like an
+// unreadable photo.
+func TestAGiantPictureIsRefusedFromItsHeader(t *testing.T) {
+	f := newFrame(t)
+	f.file("sub/giant.png", interlacedPNG(t, 8200, 8000)) // 65.6 megapixels in 0.2 MB
+	id := f.onlyID()
+	f.show(id).Want(404, "photo_not_found")
+	f.show(id).Want(404, "photo_not_found")
+	if len(f.opened) != 1 {
+		t.Errorf("opened %d times, want once", len(f.opened))
+	}
+	if logged := f.Logs(); strings.Count(logged, "can't be shown") != 1 || !strings.Contains(logged, "sub/giant.png") {
+		t.Errorf("logged %q, want the photo once", logged)
+	}
+}
+
+// interlacedPNG is a black, Adam7-interlaced RGB PNG of this size: its zeros pack into a small file.
+func interlacedPNG(t *testing.T, width, height int) []byte {
+	t.Helper()
+	var out bytes.Buffer
+	chunk := func(kind string, data []byte) {
+		_ = binary.Write(&out, binary.BigEndian, uint32(len(data)))
+		sum := crc32.NewIEEE()
+		sum.Write([]byte(kind))
+		sum.Write(data)
+		out.WriteString(kind)
+		out.Write(data)
+		_ = binary.Write(&out, binary.BigEndian, sum.Sum32())
+	}
+	out.WriteString("\x89PNG\r\n\x1a\n")
+	header := make([]byte, 13)
+	binary.BigEndian.PutUint32(header, uint32(width))
+	binary.BigEndian.PutUint32(header[4:], uint32(height))
+	header[8], header[9], header[12] = 8, 2, 1 // 8 bits, RGB, interlaced
+	chunk("IHDR", header)
+	var pixels bytes.Buffer
+	z := zlib.NewWriter(&pixels)
+	// Adam7's seven passes: first column and row, and the steps between them
+	for _, pass := range [7][4]int{{0, 0, 8, 8}, {4, 0, 8, 8}, {0, 4, 4, 8}, {2, 0, 4, 4}, {0, 2, 2, 4}, {1, 0, 2, 2}, {0, 1, 1, 2}} {
+		columns, rows := (width-pass[0]+pass[2]-1)/pass[2], (height-pass[1]+pass[3]-1)/pass[3]
+		if columns <= 0 || rows <= 0 {
+			continue
+		}
+		row := make([]byte, 1+3*columns) // filter type 0 and the pixels
+		for range rows {
+			if _, err := z.Write(row); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	if err := z.Close(); err != nil {
+		t.Fatal(err)
+	}
+	chunk("IDAT", pixels.Bytes())
+	chunk("IEND", nil)
+	return out.Bytes()
 }
 
 func TestRescannedAfter10Minutes(t *testing.T) {
