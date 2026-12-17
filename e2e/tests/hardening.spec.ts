@@ -73,6 +73,27 @@ test('giving up the own parent role asks for the PIN', async ({ page }) => {
     expect((await (await page.request.get('/api/me')).json()).role).toBe('CHILD');
 });
 
+// Deactivating oneself ends every login and only another parent undoes it: it takes one's PIN too
+test('deactivating oneself asks for the PIN', async ({ page }) => {
+    const ole = uniqueName('Ole');
+    await logIn(page, 'Admin', ADMIN_PIN);
+    await addParent(page, ole, '1470');
+    await logOut(page);
+
+    await logIn(page, ole, '1470');
+    await page.getByRole('link', { name: 'Settings' }).click();
+    await page.getByRole('button', { name: `Edit ${ole}` }).click();
+    const pin = page.getByLabel('Your current PIN (to deactivate yourself)');
+    await expect(pin).toHaveCount(0);
+    await page.getByRole('checkbox', { name: 'Active', exact: true }).uncheck();
+    await pin.fill('0000');
+    await page.getByRole('button', { name: 'Save person' }).click();
+    await expect(page.getByRole('alert')).toHaveText("The current PIN isn't right.");
+    await pin.fill('1470');
+    await page.getByRole('button', { name: 'Save person' }).click();
+    await expect.poll(async () => (await page.request.get('/api/me')).status()).toBe(401);
+});
+
 // Each parent changes only themselves and the children
 test('other parents are read-only', async ({ page }) => {
     const ben = uniqueName('Ben');

@@ -15,14 +15,16 @@ interface Form {
     language: Language | '';
     // Editing oneself: the address as it was, and the own PIN needed to change it or to give up the parent role
     oldEmail: string; currentPin: string;
-    // The role as saved (a new person: none)
-    oldRole: Role | null;
+    // The role and state as saved (a new person: none, active)
+    oldRole: Role | null; oldActive: boolean;
 }
 
 // A parent making themselves something else
 const droppingParent = (form: Form) => form.oldRole === 'PARENT' && form.role !== 'PARENT';
+// Someone active made inactive
+const deactivating = (form: Form) => form.oldActive && !form.active;
 
-const empty: Form = { id: null, name: '', email: '', role: 'CHILD', color: DEFAULT_PERSON_COLOR, active: true, pin: '', language: '', oldEmail: '', currentPin: '', oldRole: null };
+const empty: Form = { id: null, name: '', email: '', role: 'CHILD', color: DEFAULT_PERSON_COLOR, active: true, pin: '', language: '', oldEmail: '', currentPin: '', oldRole: null, oldActive: true };
 
 // Parents: the family's people, in one place for every app (name, e-mail for Cloudflare, role, colour, PIN). The list
 // comes from the settings page, which shares it with the apps' section
@@ -48,8 +50,8 @@ export default function PeopleSettings({ people, loadError, reload }: { people: 
             } else {
                 // The PIN first: a child made a parent in this same save is then another parent, whose PIN no one else sets
                 if (form.pin) await api.put(`/api/people/${form.id}/pin`, { pin: form.pin });
-                // Changing one's own address or giving up one's parent role takes the own PIN (backend/internal/family/people.go)
-                const own = form.id === me?.id && (body.email !== (form.oldEmail || null) || droppingParent(form));
+                // Changing one's own address, giving up one's parent role or deactivating oneself takes the own PIN (backend/internal/family/people.go)
+                const own = form.id === me?.id && (body.email !== (form.oldEmail || null) || droppingParent(form) || deactivating(form));
                 await api.patch(`/api/people/${form.id}`, { ...body, active: form.active, ...(own ? { current_pin: form.currentPin } : {}) });
             }
             setForm(null);
@@ -65,11 +67,15 @@ export default function PeopleSettings({ people, loadError, reload }: { people: 
     };
 
     const edit = (p: Person) =>
-        setForm({ id: p.id, name: p.name, email: p.email_pending ?? p.email ?? '', role: p.role, color: p.color ?? DEFAULT_PERSON_COLOR, active: p.active, pin: '', language: p.language_chosen ? p.language : '', oldEmail: p.email_pending ?? p.email ?? '', currentPin: '', oldRole: p.role });
+        setForm({ id: p.id, name: p.name, email: p.email_pending ?? p.email ?? '', role: p.role, color: p.color ?? DEFAULT_PERSON_COLOR, active: p.active, pin: '', language: p.language_chosen ? p.language : '', oldEmail: p.email_pending ?? p.email ?? '', currentPin: '', oldRole: p.role, oldActive: p.active });
     const editingSelf = form !== null && form.id !== null && form.id === me?.id;
     const emailChanged = editingSelf && form.email.trim() !== form.oldEmail;
     const roleDropped = editingSelf && droppingParent(form);
-    const currentPinLabel = emailChanged && roleDropped ? 'people.currentPinForBoth' : roleDropped ? 'people.currentPinForRole' : 'people.currentPinForEmail';
+    const selfDeactivated = editingSelf && deactivating(form);
+    // One reason names it; more than one: the general label
+    const reasons = [emailChanged, roleDropped, selfDeactivated].filter(Boolean).length;
+    const currentPinLabel = reasons > 1 ? 'people.currentPinForSeveral'
+        : roleDropped ? 'people.currentPinForRole' : selfDeactivated ? 'people.currentPinForDeactivate' : 'people.currentPinForEmail';
     // A new address waits for the link mailed to it (backend/internal/family/addresses.go)
     const newEmail = form !== null && form.email.trim() !== '' && form.email.trim() !== form.oldEmail;
     // Other parents are read-only: each parent changes only themselves and the children
@@ -110,7 +116,7 @@ export default function PeopleSettings({ people, loadError, reload }: { people: 
                     <label className="text-sm text-muted">{t('people.color')}
                         <input className={`${INPUT} h-10`} type="color" value={form.color} onChange={e => setForm({ ...form, color: e.target.value })} />
                     </label>
-                    {(emailChanged || roleDropped) && (
+                    {reasons > 0 && (
                         <div className="text-sm text-muted">
                             <label htmlFor="person-current-pin">{t(currentPinLabel)}</label>
                             <PinInput id="person-current-pin" value={form.currentPin} onChange={currentPin => setForm({ ...form, currentPin })} autoComplete="current-password" />

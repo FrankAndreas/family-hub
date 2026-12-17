@@ -129,13 +129,14 @@ func TestLastParentIsKept(t *testing.T) {
 	w.AddPerson(apitest.Person{Name: "Papa", Parent: true, Inactive: true})
 	pin := apitest.AdminPIN
 	for _, change := range []map[string]any{
-		{"role": "CHILD", "current_pin": pin}, {"active": false}, {"role": "CHILD", "active": false, "current_pin": pin},
+		{"role": "CHILD", "current_pin": pin}, {"active": false, "current_pin": pin},
+		{"role": "CHILD", "active": false, "current_pin": pin},
 	} {
 		w.Call("PATCH", "/api/people/1", change).Want(400, "last_parent")
 	}
 	// With a second parent it's allowed
 	add(t, w.Browser(), "Mama", map[string]any{"role": "PARENT"})
-	w.Call("PATCH", "/api/people/1", map[string]any{"active": false}).Want(200, "")
+	w.Call("PATCH", "/api/people/1", map[string]any{"active": false, "current_pin": pin}).Want(200, "")
 }
 
 func TestPINs(t *testing.T) {
@@ -236,6 +237,28 @@ func TestGivingUpOwnParentRoleNeedsPIN(t *testing.T) {
 	w.Call("PATCH", "/api/people/3", map[string]any{"role": "PARENT"}).Want(200, "")
 	got := w.Call("PATCH", "/api/people/1", map[string]any{"role": "CHILD", "current_pin": apitest.AdminPIN})
 	if got.Status != 200 || got.JSON()["role"] != "CHILD" {
+		t.Errorf("%d %s", got.Status, got.Body)
+	}
+}
+
+// Deactivating oneself ends every login and only another parent undoes it: it takes the PIN as well (hub hardening
+// 2026-12-17)
+func TestDeactivatingOneselfNeedsPIN(t *testing.T) {
+	w := apitest.New(t, nil)
+	w.Login(apitest.Admin)
+	add(t, w.Browser(), "Mia", map[string]any{"role": "PARENT"})
+	add(t, w.Browser(), "Lena", nil)
+	w.Call("PATCH", "/api/people/1", map[string]any{"active": false}).Want(400, "pin_needed")
+	w.Call("PATCH", "/api/people/1", map[string]any{"active": false, "current_pin": "0000"}).Want(401, "wrong_pin")
+	if admin := w.Person(apitest.Admin); admin.FailedLogins != 1 || !admin.Active {
+		t.Errorf("%d wrong PINs, active %v", admin.FailedLogins, admin.Active)
+	}
+	// Staying active, or deactivating a child, needs none
+	w.Call("PATCH", "/api/people/1", map[string]any{"active": true}).Want(200, "")
+	w.Call("PATCH", "/api/people/1", map[string]any{"active": nil}).Want(200, "")
+	w.Call("PATCH", "/api/people/3", map[string]any{"active": false}).Want(200, "")
+	got := w.Call("PATCH", "/api/people/1", map[string]any{"active": false, "current_pin": apitest.AdminPIN})
+	if got.Status != 200 || got.JSON()["active"] != false {
 		t.Errorf("%d %s", got.Status, got.Body)
 	}
 }
