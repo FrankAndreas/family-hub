@@ -155,6 +155,7 @@ const en: typeof de = {
         network: 'No connection to the server.',
         invalid: "Something you entered isn't valid.",
         wrong_name_or_pin: 'Wrong name or PIN',
+        bad_host: "The family hub doesn't answer under this address. Open it under its usual address (e.g. the bookmark on the home screen); if this one should work too, it belongs in ALLOWED_HOSTS on the NAS.",
         wrong_pin: "The current PIN isn't right.",
         locked_one: 'Too many wrong PINs. Try again in a minute.',
         locked_other: 'Too many wrong PINs. Try again in {{minutes}} minutes.',

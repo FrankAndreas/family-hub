@@ -82,6 +82,10 @@ func viewer(ctx context.Context) q.Person { return auth.Viewer(ctx) }
 // requireOwnHost is for what answers at home without a login: only under the hub's own names (Settings.OwnHost), so a
 // web page opened at home that points a name of its own at the hub (DNS rebinding) gets nothing. From outside the tunnel
 // names the hub, and Cloudflare reaches only the names it routes, so there it isn't asked.
+//
+// Such a page can send a Cf-Connecting-Ip header of its own and so skip this check, which is harmless: the request then
+// counts as from outside, where RequireHome (before this check) refuses every atHome and wall route. Only /api/config
+// answers then, with the default language and whether mails are on.
 func (s *server) requireOwnHost(ctx huma.Context, next func(huma.Context)) {
 	if r, _ := humago.Unwrap(ctx); !auth.Outside(r) && !s.Settings.OwnHost(r.Host) {
 		slog.Warn("Refused a request under a name that isn't the hub's (DNS rebinding?); "+

@@ -12,6 +12,8 @@ import (
 	"testing"
 	"time"
 
+	"golang.org/x/crypto/bcrypt"
+
 	"github.com/frankandreas/family-hub/backend/internal/apitest"
 	"github.com/frankandreas/family-hub/backend/internal/mailer"
 )
@@ -320,12 +322,33 @@ func TestTwoLinksOfOnePersonAtTheSameMoment(t *testing.T) {
 		tokens := []string{
 			apitest.LinkToken(t, "reset-pin", mails[len(mails)-2].Text), apitest.LinkToken(t, "reset-pin", mails[len(mails)-1].Text),
 		}
-		which := make(chan string, 2)
-		which <- tokens[0]
-		which <- tokens[1]
-		got := statuses(2, func() *apitest.Response { return confirmReset(w.Device(), <-which) })
+		// Each link with a PIN of its own, to tell whose was stored
+		type use struct{ token, pin string }
+		which := make(chan use, 2)
+		which <- use{tokens[0], "1111"}
+		which <- use{tokens[1], "2222"}
+		var mu sync.Mutex
+		answers := map[string]*apitest.Response{}
+		got := statuses(2, func() *apitest.Response {
+			u := <-which
+			answer := w.Device().Call("POST", "/api/pin-reset/confirm", map[string]string{"token": u.token, "pin": u.pin})
+			mu.Lock()
+			answers[u.pin] = answer
+			mu.Unlock()
+			return answer
+		})
 		if !slices.Equal(got, []int{200, 400}) {
 			t.Errorf("round %d: answered %v", round, got)
+			continue
+		}
+		winner, loser := "1111", "2222"
+		if answers[winner].Status != 200 {
+			winner, loser = loser, winner
+		}
+		answers[loser].Want(400, "reset_link_invalid")
+		stored := w.Person(apitest.Admin).PinHash
+		if bcrypt.CompareHashAndPassword([]byte(stored), []byte(winner)) != nil {
+			t.Errorf("round %d: the stored PIN isn't the winner's %s", round, winner)
 		}
 		var open int
 		if err := w.DB.QueryRow("SELECT count(*) FROM pin_resets WHERE used_at IS NULL").Scan(&open); err != nil || open != 0 {
