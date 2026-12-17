@@ -78,23 +78,39 @@ func (f *People) ResetLink(ctx context.Context, name string) (p q.Person, link s
 }
 
 // ConfirmReset sets the new PIN with a reset link: it ends the person's logins, lifts a lock and every other open link.
+// Using the link, the new PIN and ending the others are one transaction: of two links of one person used at the same
+// moment only one works (hub hardening 2026-12-17).
 func (f *People) ConfirmReset(ctx context.Context, token, pin string) error {
 	invalid := apierr.New(http.StatusBadRequest, "reset_link_invalid", nil)
-	link, ok, err := f.links.Claim(ctx, links.PINReset, token)
+	// A link that doesn't work costs no hashing
+	open, err := f.links.ResetOpen(ctx, token)
 	if err != nil {
 		return err
 	}
-	if !ok {
+	if !open {
 		return invalid
 	}
+	// Slow on purpose, so not while the database is held
 	hash, err := f.pins.Hash(pin)
 	if err != nil {
 		return err
 	}
-	return db.InTx(ctx, f.db, func(tx *q.Queries) error {
+	refused := false
+	err = db.InTx(ctx, f.db, func(tx *q.Queries) error {
+		link, ok, err := f.links.ClaimIn(ctx, tx, links.PINReset, token)
+		if err != nil {
+			return err
+		}
+		if !ok {
+			// Used, ended or expired meanwhile
+			refused = true
+			return nil
+		}
 		p, err := tx.PersonByID(ctx, link.PersonID)
 		if errors.Is(err, sql.ErrNoRows) || err == nil && !p.Active {
-			return invalid
+			// The link stays used
+			refused = true
+			return nil
 		}
 		if err != nil {
 			return fmt.Errorf("reading a person: %w", err)
@@ -104,4 +120,11 @@ func (f *People) ConfirmReset(ctx context.Context, token, pin string) error {
 		}
 		return f.links.EndOpen(ctx, tx, links.PINReset, p.ID)
 	})
+	if err != nil {
+		return err
+	}
+	if refused {
+		return invalid
+	}
+	return nil
 }

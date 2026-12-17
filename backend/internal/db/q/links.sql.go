@@ -196,6 +196,23 @@ func (q *Queries) HasPINReset(ctx context.Context, arg HasPINResetParams) (bool,
 	return exists, err
 }
 
+const pINResetOpen = `-- name: PINResetOpen :one
+SELECT EXISTS (SELECT 1 FROM pin_resets WHERE token_hash = ?1 AND used_at IS NULL AND expires_at >= ?2)
+`
+
+type PINResetOpenParams struct {
+	TokenHash string
+	Now       stored.Time
+}
+
+// Whether the link with this token (its hash) still works; ClaimPINReset is what uses it.
+func (q *Queries) PINResetOpen(ctx context.Context, arg PINResetOpenParams) (bool, error) {
+	row := q.db.QueryRowContext(ctx, pINResetOpen, arg.TokenHash, arg.Now)
+	var exists bool
+	err := row.Scan(&exists)
+	return exists, err
+}
+
 const pINResetsSince = `-- name: PINResetsSince :one
 SELECT count(*) FROM pin_resets WHERE person_id = ? AND created_at > ?
 `

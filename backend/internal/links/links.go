@@ -117,19 +117,26 @@ type Claimed struct {
 
 // Claim is the link this token opens, now used; false if it is unknown, used or expired. It stays used even when what
 // the caller does next fails.
-func (l *Links) Claim(ctx context.Context, k Kind, token string) (Claimed, bool, error) {
-	var claimed Claimed
-	now := db.NullTime{V: db.Time{Time: l.now()}, Valid: true}
-	err := db.InTx(ctx, l.db, func(tx *q.Queries) (err error) {
-		if k == EmailConfirm {
-			var found q.ClaimEmailConfirmRow
-			found, err = tx.ClaimEmailConfirm(ctx, q.ClaimEmailConfirmParams{Now: now, TokenHash: hash(token)})
-			claimed = Claimed{found.PersonID, found.Email}
-		} else {
-			claimed.PersonID, err = tx.ClaimPINReset(ctx, q.ClaimPINResetParams{Now: now, TokenHash: hash(token)})
-		}
+func (l *Links) Claim(ctx context.Context, k Kind, token string) (claimed Claimed, ok bool, err error) {
+	err = db.InTx(ctx, l.db, func(tx *q.Queries) (err error) {
+		claimed, ok, err = l.ClaimIn(ctx, tx, k, token)
 		return err
 	})
+	return claimed, ok, err
+}
+
+// ClaimIn is Claim in the caller's transaction: the link is used only if it commits.
+func (l *Links) ClaimIn(ctx context.Context, tx *q.Queries, k Kind, token string) (Claimed, bool, error) {
+	var claimed Claimed
+	var err error
+	now := db.NullTime{V: db.Time{Time: l.now()}, Valid: true}
+	if k == EmailConfirm {
+		var found q.ClaimEmailConfirmRow
+		found, err = tx.ClaimEmailConfirm(ctx, q.ClaimEmailConfirmParams{Now: now, TokenHash: hash(token)})
+		claimed = Claimed{found.PersonID, found.Email}
+	} else {
+		claimed.PersonID, err = tx.ClaimPINReset(ctx, q.ClaimPINResetParams{Now: now, TokenHash: hash(token)})
+	}
 	if errors.Is(err, sql.ErrNoRows) {
 		return Claimed{}, false, nil
 	}
@@ -137,6 +144,15 @@ func (l *Links) Claim(ctx context.Context, k Kind, token string) (Claimed, bool,
 		return Claimed{}, false, fmt.Errorf("using a link: %w", err)
 	}
 	return claimed, true, nil
+}
+
+// ResetOpen tells whether the reset link with this token still works, without using it.
+func (l *Links) ResetOpen(ctx context.Context, token string) (bool, error) {
+	open, err := q.New(l.db).PINResetOpen(ctx, q.PINResetOpenParams{TokenHash: hash(token), Now: db.Time{Time: l.now()}})
+	if err != nil {
+		return false, fmt.Errorf("looking for a link: %w", err)
+	}
+	return open, nil
 }
 
 // EndOpen ends the person's open links of this kind.
