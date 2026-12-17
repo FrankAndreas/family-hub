@@ -10,7 +10,6 @@
 
 services:
   backend:
-    # backend-go:latest is the same image under its older name (README_DOCKER.md, "The backend image is Go").
     # Install with nas-update.sh, which undoes an update that goes wrong
     image: ghcr.io/frankandreas/family-hub/backend:latest
     build: ./backend
