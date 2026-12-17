@@ -4,6 +4,11 @@ on:
   # Run by pull-request.yml on PRs and by ci-cd.yml before images are built
   workflow_call:
 
+# The checks only read the code: the build caches (type=gha, actions/cache) and the uploaded test report use the
+# runner's own token, not GITHUB_TOKEN
+permissions:
+  contents: read
+
 jobs:
   # The apps' Python client package (client/): lint, types, and its tests, which hold its fake hub against the hub's
   # image built from backend/ (tests/conftest.py)
