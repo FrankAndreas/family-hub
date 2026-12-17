@@ -402,8 +402,8 @@ the Go backend (`backend-go/`), and no Python image is published any more. The s
   database back by itself ("rolled back to the previous version, which is healthy"). Do the preparation below
   ("Trying the Go backend", steps 2 and 3: the new script, the two lines in `compose.yaml`) before that update.
 - **`compose.yaml` already names `…/backend-go:latest`:** nothing changes.
-- **Back to Python:** the last Python image is **`ghcr.io/frankandreas/family-hub/backend:sha-3d12214`** (built from commit
-  3d12214, the last main build before the switch). Put that tag in the `image` line of the `backend` part instead of
+- **Back to Python:** the last Python image, **`ghcr.io/frankandreas/family-hub/backend:sha-3d12214`** (built from commit
+  3d12214). Put that tag in the `image` line of the `backend` part instead of
   `:latest` and run the script. Python and Go share the database, so nothing is converted; restore a backup only if the
   rollback section above says so. Stay on that tag only as long as you need to: it gets no more fixes.
 
@@ -418,7 +418,8 @@ or `backend-go:latest`; the old Python image is `backend:sha-3d12214`, see above
 
 **Everyone may have to log in again** after a switch, in either direction. PINs stay as they are.
 
-**1. Make the new image public** (once; GitHub makes new ones private). On GitHub: your profile → **Packages** →
+**1. Make the new image public** (once; GitHub makes new ones private). Only needed if `compose.yaml` names `backend-go`:
+`backend` is already public. On GitHub: your profile → **Packages** →
 `family-hub/backend-go` → **Package settings** → **Change visibility** → **Public**. If you forget it, the script ends
 with "docker pull failed" in step 4 and changes nothing.
 

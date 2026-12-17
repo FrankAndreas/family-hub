@@ -13,6 +13,8 @@ jobs:
   images:
     name: Build and push ${{ matrix.component }} image
     needs: checks
+    # workflow_dispatch can run from any branch; only main replaces :latest
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     permissions:
       contents: read
