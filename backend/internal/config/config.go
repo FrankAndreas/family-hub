@@ -5,8 +5,12 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"net"
 	"net/http"
+	"net/netip"
+	"net/url"
 	"regexp"
+	"slices"
 	"strings"
 
 	"github.com/frankandreas/family-hub/backend/internal/pytext"
@@ -47,6 +51,9 @@ type Settings struct {
 	PhotoDir string
 	// WallHosts are the names /api/wall/* answers under; empty: any.
 	WallHosts []string
+	// AllowedHosts are more names of the hub at home (ALLOWED_HOSTS), besides those of CookieDomain, HubPublicURL and
+	// WallHosts: what answers at home without a login answers only under these (DNS rebinding).
+	AllowedHosts []string
 }
 
 // publicURL is https, or plain http only for a development server on this machine. Go's \s is ASCII only: the class
@@ -81,6 +88,7 @@ func FromEnv(getenv func(string) string) (Settings, error) {
 		PlannerURL:      strings.TrimRight(env("PLANNER_URL"), "/"),
 		PhotoDir:        env("PHOTO_DIR"),
 		WallHosts:       list(strings.ToLower(env("WALL_HOSTS"))),
+		AllowedHosts:    list(strings.ToLower(env("ALLOWED_HOSTS"))),
 	}
 	if strings.ToLower(env("DEFAULT_LANGUAGE")) == "en" {
 		s.DefaultLanguage = "en"
@@ -132,7 +140,42 @@ func (s Settings) LogSummary() {
 	if (s.PlannerURL != "" || s.PhotoDir != "") && len(s.WallHosts) == 0 {
 		slog.Warn("The wall shows events or photos without a login: set WALL_HOSTS to the hub's name at home")
 	}
+	if !s.KnowsItsNames() {
+		slog.Warn("The login answers under any name: set COOKIE_DOMAIN or ALLOWED_HOSTS to the hub's names at home")
+	}
 	slog.Info(fmt.Sprintf("Login from outside: %s. Mails: %s.", onOff(outside), onOff(s.MailConfigured())))
+}
+
+// KnowsItsNames tells whether any of the hub's names at home is set; without one, no name is refused.
+func (s Settings) KnowsItsNames() bool {
+	return s.CookieDomain != "" || s.HubPublicURL != "" || len(s.WallHosts) > 0 || len(s.AllowedHosts) > 0
+}
+
+// OwnHost tells whether a request's Host header (a name or an address, with or without a port) is one of the hub's at
+// home: an IP address, localhost, a name of CookieDomain or under it, HubPublicURL's, or one of WallHosts and
+// AllowedHosts. Any is, when none of these is set.
+func (s Settings) OwnHost(host string) bool {
+	if !s.KnowsItsNames() {
+		return true
+	}
+	if name, _, err := net.SplitHostPort(host); err == nil {
+		host = name
+	}
+	host = strings.TrimSuffix(strings.ToLower(strings.Trim(host, "[]")), ".")
+	if host == "" {
+		return false
+	}
+	if _, err := netip.ParseAddr(host); err == nil || host == "localhost" {
+		return true
+	}
+	if domain := strings.ToLower(strings.TrimPrefix(s.CookieDomain, ".")); domain != "" &&
+		(host == domain || strings.HasSuffix(host, "."+domain)) {
+		return true
+	}
+	if u, err := url.Parse(s.HubPublicURL); err == nil && s.HubPublicURL != "" && host == strings.ToLower(u.Hostname()) {
+		return true
+	}
+	return slices.Contains(s.WallHosts, host) || slices.Contains(s.AllowedHosts, host)
 }
 
 func onOff(on bool) string {

@@ -51,7 +51,7 @@ func TestServeListensOn8000OrTheGivenPort(t *testing.T) {
 func environment(t *testing.T) (url string) {
 	t.Helper()
 	for _, name := range []string{"HUB_PUBLIC_URL", "CF_TEAM_DOMAIN", "CF_AUDIENCE", "RESEND_API_KEY", "MAIL_FROM",
-		"MAIL_OUTBOX", "PLANNER_URL", "PHOTO_DIR", "WALL_HOSTS", "COOKIE_DOMAIN", "INITIAL_ADMIN_PIN"} {
+		"MAIL_OUTBOX", "PLANNER_URL", "PHOTO_DIR", "WALL_HOSTS", "ALLOWED_HOSTS", "COOKIE_DOMAIN", "INITIAL_ADMIN_PIN"} {
 		t.Setenv(name, "")
 	}
 	dir := t.TempDir()

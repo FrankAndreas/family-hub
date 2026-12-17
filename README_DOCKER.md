@@ -48,6 +48,15 @@ It sits next to the other family apps on one NAS (budget 8081, job tracking 8082
 2. **Control Panel → Security → Certificate → Settings**: pick the `*.local.<domain>` certificate for the new entry.
 3. `COOKIE_DOMAIN=local.<domain>` in `.env` (step 3 above): the login then counts for every app at
    `*.local.<domain>`, and browsers never send it to the outside addresses.
+
+   It also names the hub: the login, the names on the login screen, "Forgot PIN", the confirmation links and the wall
+   answer at home only under `local.<domain>` and the names below it, the host of `HUB_PUBLIC_URL`, the names in
+   `WALL_HOSTS`, IP addresses (`http://<NAS_IP>:8086`) and `localhost`. A web page opened at home that points a name of
+   its own at the NAS (DNS rebinding) gets `400 bad_host`. Another name you open the hub under (e.g.
+   `http://diskstation:8086`) goes into `ALLOWED_HOSTS` in `.env`, comma-separated and exact:
+   `ALLOWED_HOSTS=diskstation`. The backend logs each refused name (`sudo docker logs hub-backend 2>&1 | grep
+   "isn't the hub's"`). With none of these set, no name is refused, and the backend warns at the start. The apps,
+   the gates and the health check ask the hub under its container name: they are never refused.
 4. Open `https://home.local.<domain>` and save it to the home screen of the iPad and the phones.
 
 ### First login

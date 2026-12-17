@@ -2,11 +2,13 @@ package api
 
 import (
 	"context"
+	"log/slog"
 	"net/http"
 
 	"github.com/danielgtaylor/huma/v2"
 	"github.com/danielgtaylor/huma/v2/adapters/humago"
 
+	"github.com/frankandreas/family-hub/backend/internal/apierr"
 	"github.com/frankandreas/family-hub/backend/internal/auth"
 	"github.com/frankandreas/family-hub/backend/internal/db/q"
 )
@@ -16,8 +18,8 @@ type access string
 
 const (
 	open    access = "open"    // anybody, also from outside
-	atHome  access = "home"    // anybody at home
-	atWall  access = "wall"    // anybody at home, under the hub's own names (WALL_HOSTS)
+	atHome  access = "home"    // anybody at home, under the hub's own names (Settings.OwnHost)
+	atWall  access = "wall"    // likewise, and under WALL_HOSTS
 	person  access = "person"  // whoever is logged in
 	manager access = "manager" // whoever is logged in at home, with the manage cookie
 	parent  access = "parent"  // a parent, likewise
@@ -41,9 +43,9 @@ func register[I, O any](s *server, who access, op huma.Operation, handler func(c
 	switch who {
 	case open, inApp, throughGate:
 	case atHome:
-		op.Middlewares = append(op.Middlewares, guards.RequireHome)
+		op.Middlewares = append(op.Middlewares, guards.RequireHome, s.requireOwnHost)
 	case atWall:
-		op.Middlewares = append(op.Middlewares, guards.RequireHome, s.requireWall)
+		op.Middlewares = append(op.Middlewares, guards.RequireHome, s.requireOwnHost, s.requireWall)
 	case person:
 		op.Middlewares = append(op.Middlewares, guards.RequirePerson)
 	case manager:
@@ -76,3 +78,16 @@ func request(ctx context.Context) *http.Request { return ctx.Value(requestKey{})
 
 // viewer is who is asking, on a route that needs a login.
 func viewer(ctx context.Context) q.Person { return auth.Viewer(ctx) }
+
+// requireOwnHost is for what answers at home without a login: only under the hub's own names (Settings.OwnHost), so a
+// web page opened at home that points a name of its own at the hub (DNS rebinding) gets nothing. From outside the tunnel
+// names the hub, and Cloudflare reaches only the names it routes, so there it isn't asked.
+func (s *server) requireOwnHost(ctx huma.Context, next func(huma.Context)) {
+	if r, _ := humago.Unwrap(ctx); !auth.Outside(r) && !s.Settings.OwnHost(r.Host) {
+		slog.Warn("Refused a request under a name that isn't the hub's (DNS rebinding?); "+
+			"if it is the hub's, add it to ALLOWED_HOSTS", "host", r.Host, "path", r.URL.Path)
+		apierr.Write(s.api, ctx, apierr.New(http.StatusBadRequest, "bad_host", nil))
+		return
+	}
+	next(ctx)
+}
