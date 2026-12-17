@@ -6,15 +6,14 @@
 # runs as root. The ./data folder must exist and belong to that user before the
 # first start: it holds the database and the key that signs the logins.
 #
-# To try your local changes instead: docker compose up -d --build (the Go backend
-# from backend-go/)
+# To try your local changes instead: docker compose up -d --build
 
 services:
   backend:
-    # The Go backend. backend-go:latest is the same image under its older name (README_DOCKER.md, "The backend image is Go");
-    # Python is backend:sha-<tag> there. Install with nas-update.sh, which undoes an update that goes wrong
+    # backend-go:latest is the same image under its older name (README_DOCKER.md, "The backend image is Go").
+    # Install with nas-update.sh, which undoes an update that goes wrong
     image: ghcr.io/frankandreas/family-hub/backend:latest
-    build: ./backend-go
+    build: ./backend
     container_name: hub-backend
     user: "${PUID:-999}:${PGID:-999}"
     volumes:
@@ -46,12 +45,12 @@ services:
       - PLANNER_URL=${PLANNER_URL:-}
       - PHOTO_DIR=${PHOTO_DIR:-}
       - WALL_HOSTS=${WALL_HOSTS:-}
-      # A soft memory cap for the Go backend
+      # A soft memory cap (Go's garbage collector works harder near it)
       - GOMEMLIMIT=64MiB
     restart: unless-stopped
     healthcheck:
-      # "hub healthcheck" in the Go image, the Python line in the other one
-      test: [ "CMD-SHELL", "hub healthcheck 2>/dev/null || python3 -c 'import urllib.request; urllib.request.urlopen(\"http://localhost:8000/health\")' 2>/dev/null || exit 1" ]
+      # Still on the former Python backend? README_DOCKER.md, "Coming from the Python backend"
+      test: [ "CMD", "hub", "healthcheck" ]
       interval: 30s
       timeout: 10s
       retries: 3

@@ -85,20 +85,15 @@ Without all three, there's no **Forgot PIN?** (the backend's log says so when it
 on the NAS:
 
 ```bash
-sudo docker exec hub-backend python -m app.reset_pin <name>    # the Python backend
-sudo docker exec hub-backend hub reset-pin <name>              # the Go backend
+sudo docker exec hub-backend hub reset-pin <name>
 ```
-
-(Which one runs: `sudo docker ps --filter name=hub-backend` shows `hub serve` under COMMAND for the Go backend, `uvicorn` for
-the Python one. The image's name doesn't tell: after a rollback the old backend runs under the new name.)
 
 An e-mail address someone enters counts only once the person opens the link mailed to it (24 hours, at home): until
 then it shows as "waiting for confirmation" and is neither the Cloudflare login nor the way back in. Addresses from
 before this rule stay as they were. Without the mail settings, or when the mail is lost, print the link on the NAS:
 
 ```bash
-sudo docker exec hub-backend python -m app.confirm_email <name>    # the Python backend
-sudo docker exec hub-backend hub confirm-email <name>              # the Go backend
+sudo docker exec hub-backend hub confirm-email <name>
 ```
 
 ### From outside: Cloudflare Tunnel and Access
@@ -388,113 +383,51 @@ Check that the hub works and the family is there; later delete the copy (it hold
 If only one of the two was updated last, the other one's `:previous` is older or missing: leave out its line
 (`logs/update.log` says which images were kept). What was changed in the hub after the backup is lost.
 
-Re-enable the task once a fixed version is published. After a failed switch to the Go backend, first put the old image
-name back into `compose.yaml`: the task would install the Go backend again.
+Re-enable the task once a fixed version is published. After a failed switch from Python to Go, first put the Python
+image's tag into `compose.yaml` ("Coming from the Python backend", "Back to Python"): the task would install the Go
+backend again.
 
 ## The backend image is Go
 
-From the build of the change "the backend image is the Go backend" on, `ghcr.io/frankandreas/family-hub/backend:latest` is
-the Go backend (`backend-go/`), and no Python image is published any more. The same build is also pushed as
-`…/backend-go` (`latest`, `sha-…`), which stays published for now: either name works.
+`ghcr.io/frankandreas/family-hub/backend:latest` is the Go backend (`backend/`); no Python image is published any more.
+The same build is also pushed as `…/backend-go` (`latest`, `sha-…`), which stays published for now: either name works.
 
-- **`compose.yaml` names `…/backend:latest`:** the next update (`nas-update.sh`, by hand or the nightly task) installs Go.
-  The script backs up the database first and, if the new backend isn't healthy within 5 minutes, puts the old image and the
-  database back by itself ("rolled back to the previous version, which is healthy"). Do the preparation below
-  ("Trying the Go backend", steps 2 and 3: the new script, the two lines in `compose.yaml`) before that update.
-- **`compose.yaml` already names `…/backend-go:latest`:** nothing changes.
-- **Back to Python:** the last Python image, **`ghcr.io/frankandreas/family-hub/backend:sha-3d12214`** (built from commit
-  3d12214). Put that tag in the `image` line of the `backend` part instead of
-  `:latest` and run the script. Python and Go share the database, so nothing is converted; restore a backup only if the
-  rollback section above says so. Stay on that tag only as long as you need to: it gets no more fixes.
+### Coming from the Python backend
 
-## Trying the Go backend
+For an installation that still runs Python: `sudo docker ps --filter name=hub-backend` shows `uvicorn` under COMMAND,
+not `hub serve`. Do this **before the next update**: disable the scheduled task, and enable it again at the end.
 
-The Go backend is the same API, database, key and settings as the Python one, with less
-memory (on a laptop 44 MiB instead of 103 at rest, and 51 instead of 118 after showing 12 photos). The steps below are the
-careful way to switch an installation that still runs Python: you change **one name** in
-`compose.yaml`, and the same name back if you don't like it. Nothing is converted. Plan half an hour when nobody needs
-the hub; it is away for about a minute per switch. (Since the backend image is Go, step 4 can name either `backend:latest`
-or `backend-go:latest`; the old Python image is `backend:sha-3d12214`, see above.)
+1. In `/volume1/docker/family-hub/compose.yaml`, swap the test under the backend's `healthcheck` for this one, which fits
+   both backends. The image line stays:
+   ```yaml
+         test: [ "CMD-SHELL", "hub healthcheck 2>/dev/null || python3 -c 'import urllib.request; urllib.request.urlopen(\"http://localhost:8000/health\")' 2>/dev/null || exit 1" ]
+   ```
+   If the list under `environment` doesn't have it yet, add the soft memory cap:
+   ```yaml
+         - GOMEMLIMIT=64MiB
+   ```
+2. Copy the current `scripts/nas-update.sh` into the folder and run it; `scripts/deploy-nas.sh` does both. It backs up the
+   database through the Python backend that is still running, then installs the Go one:
+   ```bash
+   sudo chmod +x /volume1/docker/family-hub/nas-update.sh
+   sudo /volume1/docker/family-hub/nas-update.sh     # should end with "Update complete, backend healthy"
+   ```
+   If the Go backend doesn't get healthy within 5 minutes, the script puts Python and the database back by itself and
+   ends with "rolled back to the previous version, which is healthy"; `logs/update.log` says why.
+3. Check that the family can log in, at home and from outside, and that the apps and the wall work. **Everyone may have to
+   log in again** after the switch; PINs stay as they are. Once you won't go back, the plain test from
+   `docker-compose.yml` (`[ "CMD", "hub", "healthcheck" ]`) may replace the one from step 1.
 
-**Everyone may have to log in again** after a switch, in either direction. PINs stay as they are.
+What happens otherwise:
 
-**1. Make the new image public** (once; GitHub makes new ones private). Only needed if `compose.yaml` names `backend-go`:
-`backend` is already public. On GitHub: your profile → **Packages** →
-`family-hub/backend-go` → **Package settings** → **Change visibility** → **Public**. If you forget it, the script ends
-with "docker pull failed" in step 4 and changes nothing.
+- **The healthcheck line is still Python's alone:** the Go backend is installed and works, but Docker counts the
+  container as unhealthy, because there is no Python in it. The script asks the backend itself and goes on; every run
+  logs "the healthcheck in compose.yaml doesn't fit it". Swap the line, then run `nas-update.sh --force`.
+- **The script is older than the Go backend:** it makes its backup with the container's Python. This one update still
+  works if the Python backend is running; every later one ends with "FAILED: database backup failed, not updating" and
+  installs nothing. Copy the current script.
 
-**2. Copy the new `nas-update.sh`** from `scripts/` into `/volume1/docker/family-hub`, over the old one. This comes first:
-the old script neither sees a changed name nor can undo it. Then look at the memory, to compare later:
-
-```bash
-sudo chmod +x /volume1/docker/family-hub/nas-update.sh
-sudo docker stats --no-stream hub-backend     # note the number under MEM USAGE
-```
-
-**3. Take over two lines, still with Python.** In `/volume1/docker/family-hub/compose.yaml`, in the `backend` part, put the
-new `test` line in place of the old one under `healthcheck`, and add `GOMEMLIMIT` at the end of the list under
-`environment`:
-
-```yaml
-      - GOMEMLIMIT=64MiB
-```
-```yaml
-      test: [ "CMD-SHELL", "hub healthcheck 2>/dev/null || python3 -c 'import urllib.request; urllib.request.urlopen(\"http://localhost:8000/health\")' 2>/dev/null || exit 1" ]
-```
-
-Then run the script once. `--force`, because there is no new image yet, only a changed file:
-
-```bash
-sudo /volume1/docker/family-hub/nas-update.sh --force
-```
-
-It must end with **"Update complete, backend healthy"**. If not, don't go on: compare the two lines with those above.
-This run also makes sure that the newest Python version has brought the database up to date, which the Go backend needs.
-
-**4. Change the name.** In the same file, the `image` line of the `backend` part:
-
-```yaml
-    image: ghcr.io/frankandreas/family-hub/backend-go:latest
-```
-
-and run the script again, now without `--force`:
-
-```bash
-sudo /volume1/docker/family-hub/nas-update.sh
-sudo docker ps --filter name=hub-backend
-```
-
-Expect "Updating: backend", "Kept current backend image as …/backend-go:previous" and, after a minute or so, "Update
-complete, backend healthy". The second command shows
-`backend-go:latest`, `hub serve` and `(healthy)`.
-
-Leave the script alone until it has finished. If the Go backend doesn't get healthy within 5 minutes, the script puts
-Python and the database back by itself and ends with "rolled back to the previous version, which is healthy": the family
-can log in again, and nothing from before the switch is lost. Then change the name back before the next night, or the
-scheduled task tries it again; and look into `logs/update.log`.
-
-**5. Check it.** Any of these not working is a reason to go back:
-
-- [ ] **At home**: log in at `https://home.local.<domain>` with your PIN; the family and the tiles are there.
-- [ ] **From outside**, through Cloudflare: open `https://home.<domain>` on a phone with Wi-Fi off; you are logged in. This one
-      matters: the Go backend fetches Cloudflare's keys under another name (User-Agent), which no test at home can try.
-- [ ] **One app**: open it from its tile; you are logged in there as yourself.
-- [ ] **The chat** opens and answers, and **Brick Tidy** opens.
-- [ ] **The wall** (`https://home.local.<domain>/wall`) shows photos, the weather and the events from the planner.
-- [ ] **Forgot PIN?** on the login page: the mail arrives, and its link opens the page for a new PIN (you can close it
-      there: the old PIN stays).
-- [ ] **Memory**, after the wall has shown photos for a while: `sudo docker stats --no-stream hub-backend`, against the number
-      from step 2.
-- [ ] **The next morning**: `logs/update.log` ends with "Up to date" or "Update complete, backend healthy".
-
-If something is wrong, `sudo docker logs --tail 50 hub-backend` often says why.
-
-**Going back to Python**, at any time: put the old name back,
-
-```yaml
-    image: ghcr.io/frankandreas/family-hub/backend:latest
-```
-
-and run `sudo /volume1/docker/family-hub/nas-update.sh`. It ends with "Update complete, backend healthy" as before. The
-two lines from step 3 can stay. Keep the database as it is: what was added with Go is there with Python, so don't restore a
-backup.
+**Back to Python**, if you must: the last Python image is **`ghcr.io/frankandreas/family-hub/backend:sha-3d12214`**
+(built from commit 3d12214). Put that tag in the `image` line of the `backend` part instead of `:latest`, with the test
+line from step 1, and run the script. Python and Go share the database, so nothing is converted; restore a backup only if
+"Rolling back an update by hand" says so. Stay on that tag only as long as you need to: it gets no more fixes.

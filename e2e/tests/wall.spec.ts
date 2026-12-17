@@ -2,7 +2,7 @@ import AxeBuilder from '@axe-core/playwright';
 import { expect, test, type Page } from '@playwright/test';
 import { ADMIN_PIN, logIn } from './helpers';
 
-// The wall (spec 2026-12-02 wall view): no login, a rotation of calendar (serve.py's fake planner), clock and photos,
+// The wall (spec 2026-12-02 wall view): no login, a rotation of calendar (fake-planner.mjs), clock and photos,
 // a tap holds, night is black. Its settings are the family's one row, so these tests run one after another
 test.describe.configure({ mode: 'serial' });
 

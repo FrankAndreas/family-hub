@@ -1,3 +1,4 @@
+# Settings for the Python left in the repository: the apps' client package (client/) and its tests (tests/)
 [tool.black]
 line-length = 120
 target-version = ['py314']
@@ -31,18 +32,3 @@ warn_return_any = true
 warn_unused_configs = true
 disallow_untyped_defs = false
 ignore_missing_imports = true
-
-[tool.pylint.messages_control]
-disable = "C0330, C0326"
-
-[tool.pylint.format]
-max-line-length = "120"
-
-[tool.coverage.run]
-source = ["backend/app"]
-omit = ["*/tests/*", "*/venv/*"]
-
-[tool.coverage.report]
-precision = 2
-show_missing = true
-skip_covered = false

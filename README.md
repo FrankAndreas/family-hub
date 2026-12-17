@@ -121,19 +121,22 @@ Install: `https://github.com/FrankAndreas/family-hub/releases/download/theme-v<v
 
 ## Development
 
+The backend is Go (`backend/`), the shared Go module for the apps is `go/`; Go runs in a Docker container
+(`scripts/go-dev.sh`), nothing is installed on the host.
+
 ```bash
-python3 -m venv venv && venv/bin/pip install -r backend/requirements.txt -r tests/requirements.txt
-venv/bin/pytest                       # backend tests
-scripts/dev-backend.sh                # API on :8000 (COOKIE_INSECURE=1 for plain http)
+GO_DIR=backend scripts/go-dev.sh go test ./...   # backend tests
+GO_DIR=backend scripts/go-dev.sh sqlc generate   # after a change in backend/internal/db/queries
+scripts/go-dev.sh go test ./...                  # the Go module's tests (go/)
+scripts/dev-backend.sh                # API on :8000 (COOKIE_INSECURE=1 for plain http), data in backend/data
 cd frontend && npm install && npm run dev   # app on :5173, /api forwarded to :8000
-cd e2e && npm install && E2E_PYTHON=../venv/bin/python npm test   # browser tests (e2e/README.md)
-GO_DIR=backend-go scripts/go-dev.sh go test ./...   # the Go backend's tests (in Docker)
-scripts/contract-check.sh             # the same session against the Python and the Go backend
-scripts/test-nas-update.sh            # the NAS's update script, with real containers of both backends
+cd e2e && npm install && npm test     # browser tests, against the backend's image (e2e/README.md)
+python3 -m venv venv && venv/bin/pip install -r tests/requirements.txt
+venv/bin/pytest                       # the Python client (client/) and its fake, against the backend's image
+scripts/test-nas-update.sh            # the NAS's update script, with real containers (also from the last Python image)
 ```
 
-`backend-go/` is the same backend written in Go, to replace `backend/`; README_DOCKER.md says how to try it
-("Trying the Go backend").
+`venv/bin/pytest` builds the backend's image from `backend/` unless `HUB_IMAGE` names one.
 
 The repository is public: tests and docs use invented people and placeholders (`<domain>`, `<NAS_IP>`, `<team>`).
 

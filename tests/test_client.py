@@ -1,9 +1,9 @@
-"""The apps' client package (client/, app integration review 2026-11-07): the same requests answered by the hub and by
-the fake hub the apps test with, so the fake can't drift from the hub; and the client's own rules (HTTP, cache)."""
+"""The apps' client package (client/, app integration review 2026-11-07): the same requests answered by the hub (its
+image, tests/conftest.py) and by the fake hub the apps test with, so the fake can't drift from the hub; and the client's
+own rules (HTTP, cache)."""
 
 import json
 import threading
-from datetime import timedelta
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 import family_hub_client
@@ -11,9 +11,6 @@ import pytest
 from family_hub_client import CACHE_SECONDS, GRACE_SECONDS, HubClient, HubUnavailable, Login, Session
 from family_hub_client.fake import FakeHub, cloudflare_token
 from family_hub_client.fake import token as fake_token
-from helpers import budget_tile, make_person, token
-
-from app import auth
 
 PATHS = [
     "/api/session",
@@ -24,67 +21,57 @@ PATHS = [
 ]
 
 
-def _real(client):
-    def transport(path, headers):
-        answer = client.get(path, headers=headers)
-        return answer.status_code, answer.json() if answer.status_code == 200 else None
-
-    return transport
-
-
 @pytest.mark.parametrize("share_email", [False, True])
-def test_the_fake_answers_as_the_hub(client, db, access, monkeypatch, share_email):
+def test_the_fake_answers_as_the_hub(hub, share_email):
     # In neither order of their ids: the list is by name, regardless of case
-    mama = make_person(db, "Mama", role="PARENT", email="mama@example.ch", color="#f59e0b")
-    anna = make_person(db, "anna")
-    lena = make_person(db, "Lena", email="lena@example.org")
-    max_ = make_person(db, "Max")
-    budget_tile(db, mama, anna, lena).share_email = share_email
-    db.commit()
+    mama = hub.add_person("Mama", role="PARENT", email="mama@example.ch", color="#f59e0b")
+    anna = hub.add_person("anna")
+    lena = hub.add_person("Lena", email="lena@example.org")
+    max_ = hub.add_person("Max")
+    hub.add_app("budget", [mama, anna, lena], share_email=share_email)
     fake = FakeHub(HubClient("budget"))
-    fake.add("Mama", role="PARENT", color="#f59e0b", id=mama.id)
-    fake.add("anna", role="CHILD", id=anna.id)
-    fake.add("Lena", role="CHILD", id=lena.id)
-    fake.add("Max", role="CHILD", access=False, id=max_.id)
+    fake.add("Mama", role="PARENT", color="#f59e0b", id=mama)
+    fake.add("anna", role="CHILD", id=anna)
+    fake.add("Lena", role="CHILD", id=lena)
+    fake.add("Max", role="CHILD", access=False, id=max_)
     fake.emails = {"Mama": "mama@example.ch", "Lena": "lena@example.org"}
     fake.share_email = share_email
     fake.renewing = {"Lena"}
-    hub_logins = {"Mama": auth.issue_tokens(mama)[0], "Max": auth.issue_tokens(max_)[0]}
+    hub_logins = {name: hub.token(name) for name in ("Mama", "Lena", "Max")}
     # Lena's login is in its last week
-    monkeypatch.setattr(auth, "TOKEN_LIFETIME", timedelta(days=3))
-    hub_logins["Lena"] = auth.issue_tokens(lena)[0]
+    hub_logins["Lena"] = hub.ending_in(hub_logins["Lena"], days=3)
 
     callers = [(Login(hub_logins[name]), Login(fake_token(name))) for name in ("Mama", "Lena", "Max")]
     callers += [(Login("made-up"), Login("made-up"))]
     # From outside: Cloudflare's token, and a hub token there counts for nothing
     callers += [
-        (Login(token(email), "203.0.113.7"), Login(cloudflare_token(name), "203.0.113.7"))
+        (Login(hub.cloudflare_token(email), "203.0.113.7"), Login(cloudflare_token(name), "203.0.113.7"))
         for name, email in (("Mama", "mama@example.ch"), ("Lena", "lena@example.org"))
     ]
     callers += [(Login(hub_logins["Mama"], "203.0.113.7"), Login(fake_token("Mama"), "203.0.113.7"))]
-    real = _real(client)
     for real_login, fake_login in callers:
         for path in PATHS:
-            assert fake(path, fake_login.headers()) == real(path, real_login.headers()), (path, fake_login)
+            assert fake(path, fake_login.headers()) == hub.get(path, real_login.headers()), (path, fake_login)
 
 
-def test_the_client_reads_the_hubs_answers(client, db, access):
-    lena = make_person(db, "Lena", email="lena@example.org", color="#123456")
-    budget_tile(db, lena).share_email = True
-    db.commit()
-    hub = HubClient("budget", transport=_real(client))
-    login = Login(auth.issue_tokens(lena)[0])
-    found = hub.fetch_session(login)
+def test_the_client_reads_the_hubs_answers(hub):
+    lena = hub.add_person("Lena", email="lena@example.org", color="#123456")
+    hub.add_app("budget", [lena], share_email=True)
+    client = HubClient("budget", transport=hub.get)
+    login = Login(hub.token("Lena"))
+    found = client.fetch_session(login)
     assert found.access is True and found.renew is False
-    assert (found.person.id, found.person.name, found.person.role) == (lena.id, "Lena", "CHILD")
+    assert found.person is not None
+    assert (found.person.id, found.person.name, found.person.role) == (lena, "Lena", "CHILD")
     assert (found.person.color, found.person.email, found.person.email_shared) == ("#123456", "lena@example.org", True)
-    assert [p.name for p in hub.fetch_people(login)] == ["Lena"]
-    assert hub.fetch_session(Login("made-up")) == Session(None, False)
-    assert hub.fetch_people(Login("made-up")) == []
-    assert hub.fetch_session(Login(token("lena@example.org"), "203.0.113.7")).person.name == "Lena"
-    assert HubClient("nope", transport=_real(client)).fetch_session(login).access is False
+    assert [p.name for p in client.fetch_people(login)] == ["Lena"]
+    assert client.fetch_session(Login("made-up")) == Session(None, False)
+    assert client.fetch_people(Login("made-up")) == []
+    outside = client.fetch_session(Login(hub.cloudflare_token("lena@example.org"), "203.0.113.7"))
+    assert outside.person is not None and outside.person.name == "Lena"
+    assert HubClient("nope", transport=hub.get).fetch_session(login).access is False
     with pytest.raises(HubUnavailable):
-        HubClient("nope", transport=_real(client)).fetch_people(login)
+        HubClient("nope", transport=hub.get).fetch_people(login)
 
 
 class _Counting:

@@ -2,31 +2,7 @@
 
 version: 2
 updates:
-  # Backend Python dependencies
-  - package-ecosystem: "pip"
-    directory: "/backend"
-    schedule:
-      interval: "weekly"
-      day: "monday"
-    # Wait a few days after a release before proposing it
-    cooldown:
-      default-days: 3
-      semver-major-days: 7
-    open-pull-requests-limit: 5
-    labels:
-      - "dependencies"
-      - "backend"
-    commit-message:
-      prefix: "chore(backend)"
-      include: "scope"
-    assignees:
-      - "FrankAndreas"
-    groups:
-      # Minor and patch updates in one PR; majors still come one by one
-      pip-non-major:
-        update-types: ["minor", "patch"]
-
-  # Test-only Python dependencies
+  # The client tests' Python dependencies (tests/requirements.txt)
   - package-ecosystem: "pip"
     directory: "/tests"
     schedule:
@@ -146,9 +122,9 @@ updates:
       go-non-major:
         update-types: ["minor", "patch"]
 
-  # Go backend dependencies
+  # Backend Go dependencies
   - package-ecosystem: "gomod"
-    directory: "/backend-go"
+    directory: "/backend"
     schedule:
       interval: "weekly"
       day: "monday"
@@ -161,7 +137,7 @@ updates:
       - "dependencies"
       - "backend"
     commit-message:
-      prefix: "chore(backend-go)"
+      prefix: "chore(backend)"
       include: "scope"
     assignees:
       - "FrankAndreas"
@@ -203,21 +179,6 @@ updates:
 
   - package-ecosystem: "docker"
     directory: "/go"
-    schedule:
-      interval: "weekly"
-    # Wait a few days after a release before proposing it
-    cooldown:
-      default-days: 3
-    labels:
-      - "dependencies"
-      - "docker"
-    groups:
-      # Minor and patch updates in one PR; majors still come one by one
-      docker-non-major:
-        update-types: ["minor", "patch"]
-
-  - package-ecosystem: "docker"
-    directory: "/backend-go"
     schedule:
       interval: "weekly"
     # Wait a few days after a release before proposing it

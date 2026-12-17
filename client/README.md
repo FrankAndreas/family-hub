@@ -45,7 +45,7 @@ client = HubClient(default_app_key="budget")
 ## Tests
 
 `family_hub_client.fake.FakeHub` answers the client's requests as the hub does, and family-hub's own tests check that
-it does (`tests/test_client.py`). In an app's `conftest.py`:
+it does (`tests/test_client.py`, against the hub's image). In an app's `conftest.py`:
 
 ```python
 fake = FakeHub(hub.client, on_change=hub_people.forget)

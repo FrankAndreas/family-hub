@@ -78,7 +78,7 @@ const en: typeof de = {
         confirmParent: '{{name}} becomes a parent. From then on only {{name}} can change their own details, PIN and role, not you any more. Save?',
         activeHint: 'Not active: logged out everywhere, gone from the login and the apps. Their data stays; someone inactive can be deleted for good.',
         emailHint: 'The address counts once the person opens the link the hub mails to it (at home, within 24 hours).',
-        emailHintNoMail: "The hub sends no mails (not set up). Confirm the address on the NAS: python -m app.confirm_email <name> (README_DOCKER.md).",
+        emailHintNoMail: "The hub sends no mails (not set up). Confirm the address on the NAS: hub confirm-email <name> (README_DOCKER.md).",
         language: 'Language',
         languageDefault: 'Default ({{language}})',
         ownDetails: 'changes their own details',

@@ -2,6 +2,20 @@
 
 Date: 2026-12-16. Status: approved (2026-12-16).
 
+> **Outcome (2026-12-17):** Go replaced Python. The Go backend runs on the NAS since 2026-12-17 (`backend-go:latest`),
+> and the Python backend, its tests and the trial tools (parity list, contract check, schema dump, memory script) are
+> deleted (last commit with them: `1d411b4`, last Python image `backend:sha-3d12214`); `backend-go/` is now `backend/`.
+> Memory on a laptop: 44 MiB at rest and 51 after showing 12 photos, instead of Python's 103 and 118.
+>
+> Other than planned:
+> - The image is published under both names, `backend` and `backend-go`, until the NAS uses the plain one.
+> - Python stays in the repository for the apps' client package (`client/`) and its tests, which now hold its fake
+>   against the hub's image instead of the Python backend, and for the stand-ins of the deploy smoke tests (`deploy/`).
+> - `nas-update.sh` can still back up and restore through a running Python container, for installations that come from
+>   Python; `scripts/test-nas-update.sh` takes Python from its last published image.
+> - `docker-compose.yml`'s healthcheck asks the Go backend alone; README_DOCKER.md ("Coming from the Python backend")
+>   gives the line that fits both, for an installation that still runs Python or goes back to it.
+
 Follows the moves of the survey and the inventory (family-inventory `docs/superpowers/specs/2026-12-15-go-backend-design.md`,
 "the inventory design"). What those settled and this one doesn't mention applies here too.
 

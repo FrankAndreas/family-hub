@@ -5,8 +5,10 @@ on:
   workflow_call:
 
 jobs:
-  backend:
-    name: Backend tests
+  # The apps' Python client package (client/): lint, types, and its tests, which hold its fake hub against the hub's
+  # image built from backend/ (tests/conftest.py)
+  client:
+    name: Client tests
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
@@ -14,13 +16,20 @@ jobs:
         with:
           python-version: '3.14'
           cache: 'pip'
-      - run: pip install -r backend/requirements.txt -r tests/requirements.txt black flake8 mypy
-      - run: black --check backend tests client
-      - run: flake8 backend tests client --max-line-length=120 --extend-ignore=E203,W503
-      - run: cd backend && mypy app --ignore-missing-imports
+      - run: pip install -r tests/requirements.txt black flake8 mypy
+      - run: black --check tests client
+      - run: flake8 tests client --max-line-length=120 --extend-ignore=E203,W503
       - run: mypy client/family_hub_client
-      # The tests run the API in-process against a temporary SQLite database (see tests/conftest.py)
+      - uses: docker/setup-buildx-action@v4
+      - uses: docker/build-push-action@v7
+        with:
+          context: backend
+          tags: family-hub-backend:client-tests
+          load: true
+          cache-from: type=gha,scope=backend
       - run: pytest
+        env:
+          HUB_IMAGE: family-hub-backend:client-tests
 
   # The shared Go module (go/): vet and tests run in the dev image, the same one scripts/go-dev.sh builds locally
   # (built with the GitHub Actions cache: a cold build takes about 15 minutes)
@@ -49,14 +58,12 @@ jobs:
             -e HOME=/tmp -e GOCACHE=/tmp/go-build -e GOMODCACHE=/tmp/go-mod -e GOFLAGS=-buildvcs=false \
             family-hub-go-dev sh -c 'go vet ./... && go test ./... && CGO_ENABLED=0 go build ./hub/...'
 
-  # The Go backend (backend-go/): vet and tests run in the same dev image as the Go module's
-  backend-go:
-    name: Go backend tests
+  # The backend (backend/): vet and tests run in the same dev image as the Go module's
+  backend:
+    name: Backend tests
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
-      # Every Python test has a Go counterpart, or a line saying why not (backend-go/parity-exceptions.txt)
-      - run: scripts/test-parity.sh
       - uses: docker/setup-buildx-action@v4
       - uses: docker/build-push-action@v7
         with:
@@ -68,17 +75,17 @@ jobs:
           cache-to: type=gha,mode=max,scope=go-dev
       # As the runner's user, not root, who may read and write everything: some tests take rights away
       - run: |
-          docker run --rm --user "$(id -u):$(id -g)" -v "$PWD":/src -w /src/backend-go \
+          docker run --rm --user "$(id -u):$(id -g)" -v "$PWD":/src -w /src/backend \
             -e HOME=/tmp -e GOCACHE=/tmp/go-build -e GOMODCACHE=/tmp/go-mod -e GOFLAGS=-buildvcs=false \
             family-hub-go-dev sh -c 'go vet ./... && go test ./...'
       # The generated query code is committed: it must be what sqlc (the version the dev image pins) makes of the
       # queries now. Untracked files count as a difference too
       - run: |
-          docker run --rm -v "$PWD":/src -w /src/backend-go \
+          docker run --rm -v "$PWD":/src -w /src/backend \
             -e HOME=/tmp -e GOCACHE=/tmp/go-build -e GOMODCACHE=/tmp/go-mod -e GOFLAGS=-buildvcs=false \
             family-hub-go-dev sqlc generate
-          git add --intent-to-add backend-go/internal/db/q
-          git diff --exit-code -- backend-go/internal/db/q
+          git add --intent-to-add backend/internal/db/q
+          git diff --exit-code -- backend/internal/db/q
 
   theme:
     name: Theme package contents
@@ -111,25 +118,13 @@ jobs:
       - run: npm test
       - run: npm run build
 
-  # Browser tests: Playwright starts the backend (fresh SQLite database) and the frontend itself (e2e/). Against both
-  # backends until the Python one is removed: the Go one runs from its runtime image (E2E_BACKEND=go, see
-  # e2e/playwright.config.ts). The Python run keeps the job's old name
+  # Browser tests: Playwright starts the backend (fresh SQLite database) from its runtime image, and the frontend itself
+  # (e2e/)
   e2e:
-    name: Browser tests${{ matrix.backend == 'go' && ' (Go backend)' || '' }}
+    name: Browser tests
     runs-on: ubuntu-latest
-    strategy:
-      fail-fast: false
-      matrix:
-        backend: [python, go]
     steps:
       - uses: actions/checkout@v7
-      - if: matrix.backend == 'python'
-        uses: actions/setup-python@v7
-        with:
-          python-version: '3.14'
-          cache: 'pip'
-      - if: matrix.backend == 'python'
-        run: pip install -r backend/requirements.txt
       - uses: actions/setup-node@v7
         with:
           node-version: '26'
@@ -146,29 +141,26 @@ jobs:
           cd frontend && npm ci
           cd ../e2e && npm ci
           npx playwright install --only-shell chromium
-      - if: matrix.backend == 'go'
-        uses: docker/setup-buildx-action@v4
-      - if: matrix.backend == 'go'
-        uses: docker/build-push-action@v7
+      - uses: docker/setup-buildx-action@v4
+      - uses: docker/build-push-action@v7
         with:
-          context: backend-go
-          tags: family-hub-backend-go:e2e
+          context: backend
+          tags: family-hub-backend:e2e
           load: true
-          cache-from: type=gha,scope=backend-go
-          cache-to: type=gha,mode=max,scope=backend-go
+          cache-from: type=gha,scope=backend
+          cache-to: type=gha,mode=max,scope=backend
       - run: cd e2e && npm test
         env:
-          E2E_PYTHON: python
-          E2E_BACKEND: ${{ matrix.backend }}
-          E2E_IMAGE: ${{ matrix.backend == 'go' && 'family-hub-backend-go:e2e' || '' }}
+          E2E_IMAGE: family-hub-backend:e2e
       - if: failure()
         uses: actions/upload-artifact@v7
         with:
-          name: playwright-report-${{ matrix.backend }}
+          name: playwright-report
           path: e2e/playwright-report
           retention-days: 7
 
-  # The NAS's update script with real containers of both backends: switching, undoing a broken update, quiet nights
+  # The NAS's update script with real containers of both backends: switching, undoing a broken update, quiet nights.
+  # Python is the last image published of it (scripts/test-nas-update.sh pulls it)
   nas-update:
     name: Update script (${{ matrix.part }})
     runs-on: ubuntu-latest
@@ -186,17 +178,10 @@ jobs:
           tags: family-hub-backend:nas-update
           load: true
           cache-from: type=gha,scope=backend
-      - uses: docker/build-push-action@v7
-        with:
-          context: backend-go
-          tags: family-hub-backend-go:nas-update
-          load: true
-          cache-from: type=gha,scope=backend-go
       - run: scripts/test-nas-update.sh
         env:
           PART: ${{ matrix.part }}
-          PYTHON_IMAGE: family-hub-backend:nas-update
-          GO_IMAGE: family-hub-backend-go:nas-update
+          GO_IMAGE: family-hub-backend:nas-update
 
   compose:
     name: Validate docker-compose.yml
