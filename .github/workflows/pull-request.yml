@@ -3,6 +3,10 @@ name: Pull request
 on:
   pull_request:
 
+# Least rights by default; the Dependabot auto-merge job adds its own
+permissions:
+  contents: read
+
 jobs:
   checks:
     uses: ./.github/workflows/pr-checks.yml

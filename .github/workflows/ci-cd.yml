@@ -6,6 +6,10 @@ on:
   # Started by the Dependabot auto-merge (its merge starts no push run)
   workflow_dispatch:
 
+# Least rights by default; the image job adds packages: write for ghcr.io
+permissions:
+  contents: read
+
 jobs:
   checks:
     uses: ./.github/workflows/pr-checks.yml
