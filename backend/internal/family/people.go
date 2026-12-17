@@ -58,7 +58,7 @@ type NewPerson struct {
 type Patch struct {
 	Name opt.Of[string]
 	// CurrentPIN is the parent's own, needed to change their own address (the way back in when the PIN is forgotten) and
-	// to give up their own parent role.
+	// to give up their own parent role or deactivate themselves.
 	CurrentPIN opt.Of[string]
 	Role       opt.Of[string]
 	Active     opt.Of[bool]
@@ -135,8 +135,8 @@ func (f *People) Change(ctx context.Context, actor q.Person, id int64, patch Pat
 	pinNeeded := apierr.New(http.StatusBadRequest, "pin_needed", nil)
 	pinChecked := false
 	if id == actor.ID && needsOwnPIN(actor, patch) {
-		// A browser left logged in isn't enough to change the address (the way back in when the PIN is forgotten) or to
-		// give up one's parent role
+		// A browser left logged in isn't enough to change the address (the way back in when the PIN is forgotten), to
+		// give up one's parent role or to deactivate oneself
 		if !given(patch.CurrentPIN) {
 			return q.Person{}, pinNeeded
 		}
@@ -154,7 +154,7 @@ func (f *People) Change(ctx context.Context, actor q.Person, id int64, patch Pat
 			return err
 		}
 		if id == actor.ID && !pinChecked && needsOwnPIN(p, patch) {
-			// Another address or role since the request came
+			// Another address, role or state since the request came
 			return pinNeeded
 		}
 		// The address the form shows may be the one still waiting for confirmation: saving it again changes nothing
@@ -223,9 +223,15 @@ func (f *People) Change(ctx context.Context, actor q.Person, id int64, patch Pat
 	return changed, nil
 }
 
-// needsOwnPIN tells whether a person's change of themselves takes their PIN: another address, or no longer a parent.
+// needsOwnPIN tells whether a person's change of themselves takes their PIN: another address, no longer a parent, or
+// no longer active.
 func needsOwnPIN(p q.Person, patch Patch) bool {
-	return changesAddress(p, patch) || dropsParent(p, patch)
+	return changesAddress(p, patch) || dropsParent(p, patch) || deactivates(p, patch)
+}
+
+// deactivates tells whether the patch makes an active person inactive.
+func deactivates(p q.Person, patch Patch) bool {
+	return p.Active && given(patch.Active) && !patch.Active.Value
 }
 
 // dropsParent tells whether the patch makes a parent something else.

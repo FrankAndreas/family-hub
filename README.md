@@ -19,7 +19,7 @@ same stack and look. German by default, English per person.
   count against it alone, and after 5 it is a device like any other.
 - **Own PIN only**: each parent changes their own PIN and details and the children's; never another parent's. A
   forgotten PIN is reset with a link to the person's e-mail address, or from the NAS as the last resort. Changing
-  one's own address or giving up one's own parent role takes one's current PIN (`current_pin` in
+  one's own address, giving up one's own parent role or deactivating oneself takes one's current PIN (`current_pin` in
   `PATCH /api/people/{id}`), checked and counted like a login, so a browser left logged in isn't enough. An address
   counts only once the link mailed to it was opened, so nobody can hand someone else's address to a family member.
   Nor can a parent take an app away from another parent who has used it: not untick them, delete the app or change its
