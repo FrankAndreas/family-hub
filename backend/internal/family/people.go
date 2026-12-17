@@ -57,7 +57,8 @@ type NewPerson struct {
 // the rest as it is.
 type Patch struct {
 	Name opt.Of[string]
-	// CurrentPIN is the parent's own, needed to change their own address (the way back in when the PIN is forgotten).
+	// CurrentPIN is the parent's own, needed to change their own address (the way back in when the PIN is forgotten) and
+	// to give up their own parent role.
 	CurrentPIN opt.Of[string]
 	Role       opt.Of[string]
 	Active     opt.Of[bool]
@@ -133,8 +134,9 @@ func (f *People) Add(ctx context.Context, actor q.Person, n NewPerson) (q.Person
 func (f *People) Change(ctx context.Context, actor q.Person, id int64, patch Patch) (q.Person, error) {
 	pinNeeded := apierr.New(http.StatusBadRequest, "pin_needed", nil)
 	pinChecked := false
-	if id == actor.ID && changesAddress(actor, patch) {
-		// The address is the way back in when the PIN is forgotten: a browser left logged in isn't enough to change it
+	if id == actor.ID && needsOwnPIN(actor, patch) {
+		// A browser left logged in isn't enough to change the address (the way back in when the PIN is forgotten) or to
+		// give up one's parent role
 		if !given(patch.CurrentPIN) {
 			return q.Person{}, pinNeeded
 		}
@@ -151,8 +153,8 @@ func (f *People) Change(ctx context.Context, actor q.Person, id int64, patch Pat
 		if err != nil {
 			return err
 		}
-		if id == actor.ID && !pinChecked && changesAddress(p, patch) {
-			// Another address since the request came
+		if id == actor.ID && !pinChecked && needsOwnPIN(p, patch) {
+			// Another address or role since the request came
 			return pinNeeded
 		}
 		// The address the form shows may be the one still waiting for confirmation: saving it again changes nothing
@@ -219,6 +221,16 @@ func (f *People) Change(ctx context.Context, actor q.Person, id int64, patch Pat
 		}
 	}
 	return changed, nil
+}
+
+// needsOwnPIN tells whether a person's change of themselves takes their PIN: another address, or no longer a parent.
+func needsOwnPIN(p q.Person, patch Patch) bool {
+	return changesAddress(p, patch) || dropsParent(p, patch)
+}
+
+// dropsParent tells whether the patch makes a parent something else.
+func dropsParent(p q.Person, patch Patch) bool {
+	return p.Role == Parent && given(patch.Role) && patch.Role.Value != Parent
 }
 
 // changesAddress tells whether the patch gives the person another address than the one they have or the one that waits.
