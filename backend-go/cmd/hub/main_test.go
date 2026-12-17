@@ -601,3 +601,16 @@ func TestStartDropsExpiredLinks(t *testing.T) {
 		t.Errorf("kept %q, %v", kept, err)
 	}
 }
+
+// libvips opens a file by what it holds, so the image must block the loaders that aren't for untrusted files
+// (an SVG or a PDF named .jpg); the test pins the setting in the runtime stage.
+func TestTheImageBlocksUntrustedLoaders(t *testing.T) {
+	text, err := os.ReadFile("../../Dockerfile")
+	if err != nil {
+		t.Fatal(err)
+	}
+	runtime := string(text)[strings.LastIndex(string(text), "\nFROM "):]
+	if !strings.Contains(runtime, "\nENV VIPS_BLOCK_UNTRUSTED=1\n") {
+		t.Error("the runtime stage doesn't set VIPS_BLOCK_UNTRUSTED=1")
+	}
+}
