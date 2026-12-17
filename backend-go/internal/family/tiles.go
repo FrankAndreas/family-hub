@@ -65,7 +65,7 @@ type TilePatch struct {
 func (f *Tiles) For(ctx context.Context, personID int64) ([]q.Tile, error) {
 	tiles, err := q.New(f.db).TilesFor(ctx, personID)
 	if err != nil {
-		return nil, failed(ctx, "reading the tiles", err)
+		return nil, apierr.Failed(ctx, "reading the tiles", err)
 	}
 	return tiles, nil
 }
@@ -75,11 +75,11 @@ func (f *Tiles) List(ctx context.Context) ([]Tile, error) {
 	queries := q.New(f.db)
 	tiles, err := queries.Tiles(ctx)
 	if err != nil {
-		return nil, failed(ctx, "reading the tiles", err)
+		return nil, apierr.Failed(ctx, "reading the tiles", err)
 	}
 	access, err := queries.AccessWithRoles(ctx)
 	if err != nil {
-		return nil, failed(ctx, "reading who may use the apps", err)
+		return nil, apierr.Failed(ctx, "reading who may use the apps", err)
 	}
 	out := make([]Tile, 0, len(tiles))
 	for _, t := range tiles {
