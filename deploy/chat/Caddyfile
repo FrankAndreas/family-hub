@@ -19,9 +19,10 @@
 :80 {
 	# In this order (a route keeps it):
 	route {
-		# 1. Who someone is only ever comes from the hub
+		# 1. Who someone is and their theme only ever come from the hub
 		request_header -X-Hub-User
 		request_header -X-Hub-Name
+		request_header -X-Hub-Theme
 
 		# Signing out in Open WebUI (WEBUI_AUTH_SIGNOUT_REDIRECT_URL=/hub-logout) ends the hub login too: at home on
 		# the hub's logout page, from outside with Cloudflare Access's logout (as the other apps do)
