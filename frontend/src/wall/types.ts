@@ -1,4 +1,4 @@
-// What the wall's backend answers (backend/app/wall_*.py, schemas.WallConfigOut)
+// What the wall's backend answers (backend/internal/api/wall.go)
 
 export interface WallConfig {
     calendar_seconds: number;

@@ -64,7 +64,7 @@ export default function PeopleSettings({ people, loadError, reload }: { people: 
         setForm({ id: p.id, name: p.name, email: p.email_pending ?? p.email ?? '', role: p.role, color: p.color ?? DEFAULT_PERSON_COLOR, active: p.active, pin: '', language: p.language_chosen ? p.language : '', oldEmail: p.email_pending ?? p.email ?? '', currentPin: '', oldRole: p.role });
     const editingSelf = form !== null && form.id !== null && form.id === me?.id;
     const emailChanged = editingSelf && form.email.trim() !== form.oldEmail;
-    // A new address waits for the link mailed to it (backend addresses.py)
+    // A new address waits for the link mailed to it (backend/internal/family/addresses.go)
     const newEmail = form !== null && form.email.trim() !== '' && form.email.trim() !== form.oldEmail;
     // Other parents are read-only: each parent changes only themselves and the children
 
