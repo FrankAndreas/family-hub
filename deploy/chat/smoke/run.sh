@@ -40,12 +40,13 @@ for _ in $(seq 1 100); do
     sleep 0.2
 done
 
-# 1. With a login: Open WebUI gets the hub's user once, never the client's
-out="$(curl -s -H 'Cookie: hub_session=ok' -H 'X-Hub-User: person-99@evil' -H 'X-Hub-Name: Mallory' "$base/c/1")"
+# 1. With a login: Open WebUI gets the hub's user once, never the client's, and no theme the client made up
+out="$(curl -s -H 'Cookie: hub_session=ok' -H 'X-Hub-User: person-99@evil' -H 'X-Hub-Name: Mallory' \
+    -H 'X-Hub-Theme: forged' "$base/c/1")"
 got="$(printf '%s' "$out" | hub_headers || true)"
 if [ "$got" = $'x-hub-user=person-1@hub.local\nx-hub-name=Anna' ] \
     || [ "$got" = $'x-hub-name=Anna\nx-hub-user=person-1@hub.local' ]; then
-    pass "with the cookie, upstream saw person-1@hub.local once (not the client's header)"
+    pass "with the cookie, upstream saw person-1@hub.local once (not the client's headers, no X-Hub-Theme)"
 else
     fail "with the cookie, upstream saw: ${got:-<no X-Hub-* headers>} (answer: $out)"
 fi
@@ -86,7 +87,8 @@ fi
 # 3. Open WebUI's built files: no login needed, and still no X-Hub-* header
 for path in /_app/immutable/chunks/smoke.js /static/favicon.png /favicon.png /manifest.json; do
     status="$(curl -s -o /dev/null -w '%{http_code}' -H 'X-Hub-User: person-99@evil' "$base$path")"
-    got="$(curl -s -H 'X-Hub-User: person-99@evil' -H 'X-Hub-Name: Mallory' "$base$path" | hub_headers || true)"
+    got="$(curl -s -H 'X-Hub-User: person-99@evil' -H 'X-Hub-Name: Mallory' -H 'X-Hub-Theme: forged' "$base$path" \
+        | hub_headers || true)"
     if [ "$status" = 200 ] && [ -z "$got" ]; then
         pass "static $path without the cookie reaches upstream, without X-Hub-* headers"
     else
