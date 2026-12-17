@@ -391,12 +391,30 @@ If only one of the two was updated last, the other one's `:previous` is older or
 Re-enable the task once a fixed version is published. After a failed switch to the Go backend, first put the old image
 name back into `compose.yaml`: the task would install the Go backend again.
 
+## The backend image is Go
+
+From the build of the change "the backend image is the Go backend" on, `ghcr.io/frankandreas/family-hub/backend:latest` is
+the Go backend (`backend-go/`), and no Python image is published any more. The same build is also pushed as
+`…/backend-go` (`latest`, `sha-…`), which stays published for now: either name works.
+
+- **`compose.yaml` names `…/backend:latest`:** the next update (`nas-update.sh`, by hand or the nightly task) installs Go.
+  The script backs up the database first and, if the new backend isn't healthy within 5 minutes, puts the old image and the
+  database back by itself ("rolled back to the previous version, which is healthy"). Do the preparation below
+  ("Trying the Go backend", steps 2 and 3: the new script, the two lines in `compose.yaml`) before that update.
+- **`compose.yaml` already names `…/backend-go:latest`:** nothing changes.
+- **Back to Python:** the last Python image is **`ghcr.io/frankandreas/family-hub/backend:sha-3d12214`** (built from commit
+  3d12214, the last main build before the switch). Put that tag in the `image` line of the `backend` part instead of
+  `:latest` and run the script. Python and Go share the database, so nothing is converted; restore a backup only if the
+  rollback section above says so. Stay on that tag only as long as you need to: it gets no more fixes.
+
 ## Trying the Go backend
 
-The backend is also there written in Go, next to the Python one: the same API, database, key and settings, with less
-memory (on a laptop 44 MiB instead of 103 at rest, and 51 instead of 118 after showing 12 photos). You change **one name** in
+The Go backend is the same API, database, key and settings as the Python one, with less
+memory (on a laptop 44 MiB instead of 103 at rest, and 51 instead of 118 after showing 12 photos). The steps below are the
+careful way to switch an installation that still runs Python: you change **one name** in
 `compose.yaml`, and the same name back if you don't like it. Nothing is converted. Plan half an hour when nobody needs
-the hub; it is away for about a minute per switch.
+the hub; it is away for about a minute per switch. (Since the backend image is Go, step 4 can name either `backend:latest`
+or `backend-go:latest`; the old Python image is `backend:sha-3d12214`, see above.)
 
 **Everyone may have to log in again** after a switch, in either direction. PINs stay as they are.
 
