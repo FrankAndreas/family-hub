@@ -460,8 +460,11 @@ func (d *Device) Cookie(name string) string {
 func (d *Device) SetCookie(name, value string) {
 	// Where the hub sets it (auth.Cookies), or the browser would have two
 	cookie := &http.Cookie{Name: name, Value: value, Path: "/api"}
-	if name == auth.SessionCookie {
+	switch {
+	case name == auth.SessionCookie:
 		cookie.Path, cookie.Domain = "/", d.w.Settings.CookieDomain
+	case strings.HasPrefix(name, auth.HostPrefix), name == auth.RenewMarkerCookie:
+		cookie.Path = "/"
 	}
 	if value == "" {
 		cookie.MaxAge = -1

@@ -278,6 +278,29 @@ func TestNoRedirectFromOutside(t *testing.T) {
 	}
 }
 
+// Over https the mark is __Host-hub_renew_tried on the app's address, which another app on the family's domain can't
+// set: one under the old name (planted, to stop every renewal) doesn't count.
+func TestTheRenewalMarkIsTheHubsOwn(t *testing.T) {
+	w, _ := chat(t, map[string]string{"HUB_PUBLIC_URL": hubHome, "COOKIE_INSECURE": ""})
+	start := time.Now().Truncate(time.Second)
+	w.SetNow(start)
+	w.Login("Lena")
+	w.SetNow(start.Add(auth.TokenLifetime - 7*24*time.Hour + time.Minute))
+	w.SetCookie(auth.RenewMarkerCookie, "1")
+	got := w.Get(gate, page)
+	wantViaHub(t, got, "https://chat.local.example.ch/c/abc?x=1")
+	if cookie := got.SetCookie("__Host-hub_renew_tried"); cookie != "__Host-hub_renew_tried=1; Path=/; Max-Age=86400; HttpOnly; Secure; SameSite=Lax" {
+		t.Errorf("cookie %q", cookie)
+	}
+	if old := got.Cookies()[auth.RenewMarkerCookie]; old == nil || old.MaxAge >= 0 {
+		t.Errorf("%v, want the old name deleted", old)
+	}
+	w.SetCookie("__Host-hub_renew_tried", "1")
+	if got = w.Get(gate, page); got.Status != 200 {
+		t.Errorf("%d %v, want straight through with the mark", got.Status, got.Header)
+	}
+}
+
 func TestNextStaysOnTheChat(t *testing.T) {
 	w, _ := chat(t, hubURL)
 	nobody := w.Device()

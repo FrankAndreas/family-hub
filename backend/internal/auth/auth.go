@@ -119,7 +119,7 @@ func (a *Auth) manages(r *http.Request, p q.Person) bool {
 	if !ok {
 		return false
 	}
-	manage, ok := a.tokens.Claims(Cookie(r, ManageCookie), TypeManage)
+	manage, ok := a.tokens.Claims(Cookie(r, a.cookies.Name(ManageCookie)), TypeManage)
 	return ok && manage.SID == session.JTI && manage.Subject == strconv.FormatInt(p.ID, 10) &&
 		manage.Version == p.TokenVersion
 }
@@ -130,25 +130,39 @@ func (a *Auth) LogIn(w http.Header, p q.Person) error {
 	if err != nil {
 		return err
 	}
-	setCookie(w, a.cookies.Session(session))
-	setCookie(w, a.cookies.Manage(manage))
+	setCookie(w, a.cookies.Session(session), a.cookies.Manage(manage), a.cookies.Retired(ManageCookie))
 	return nil
 }
 
 // ClearLogin takes the login's cookies from the browser.
 func (a *Auth) ClearLogin(w http.Header) {
-	for _, cookie := range a.cookies.Clear() {
-		setCookie(w, cookie)
-	}
+	setCookie(w, a.cookies.Clear()...)
 }
 
-// KeepDevice gives the browser the secret by which it is known from now on.
-func (a *Auth) KeepDevice(w http.Header, secret string) { setCookie(w, a.cookies.Device(secret)) }
+// KeepDevice gives the browser the secret by which it is known from now on, and deletes its old cookie.
+func (a *Auth) KeepDevice(w http.Header, secret string) {
+	setCookie(w, a.cookies.Device(secret), a.cookies.Retired(DeviceCookie))
+}
 
 // DeviceSecret is the secret by which the browser is known, "" without one. So is one that can't be sent back as it
 // came: net/http leaves characters out of a cookie's value, and the browser would never be known by the rest.
 func (a *Auth) DeviceSecret(r *http.Request) string {
-	secret := Cookie(r, DeviceCookie)
+	return a.deviceSecret(r, a.cookies.Name(DeviceCookie))
+}
+
+// OldDeviceSecret is the secret of the device cookie's name before it had HostPrefix (hub_device), "" without one and
+// over plain http. Another app on the family's domain can set that name, so the hub takes it only for a browser the
+// person logging in had already (pins.Pins.Knows). For browsers that come back from before 2026-12; to be removed
+// with the old name, a year after (the cookie's lifetime).
+func (a *Auth) OldDeviceSecret(r *http.Request) string {
+	if !a.cookies.Secure {
+		return ""
+	}
+	return a.deviceSecret(r, DeviceCookie)
+}
+
+func (a *Auth) deviceSecret(r *http.Request, name string) string {
+	secret := Cookie(r, name)
 	if a.cookies.Device(secret).Valid() != nil {
 		return ""
 	}
@@ -179,7 +193,15 @@ func (a *Auth) EndsSoon(token string) bool {
 }
 
 // MarkRenewal notes in the browser that it was sent through the hub to renew its login. w is the answer's header.
-func (a *Auth) MarkRenewal(w http.Header) { setCookie(w, a.cookies.RenewMarker()) }
+func (a *Auth) MarkRenewal(w http.Header) {
+	setCookie(w, a.cookies.RenewMarker(), a.cookies.Retired(RenewMarkerCookie))
+}
+
+// RenewalTried tells whether the browser has the mark of MarkRenewal. One under the old name doesn't count: another
+// app on the family's domain could set it, to stop every renewal.
+func (a *Auth) RenewalTried(r *http.Request) bool {
+	return Cookie(r, a.cookies.Name(RenewMarkerCookie)) != ""
+}
 
 func (a *Auth) atHome(r *http.Request) (Claims, bool) {
 	if Outside(r) {
@@ -198,13 +220,20 @@ func (a *Auth) reissue(r *http.Request, w http.Header, p q.Person, login Claims)
 		return
 	}
 	setCookie(w, a.cookies.Session(session))
-	old, ok := a.tokens.Claims(Cookie(r, ManageCookie), TypeManage)
+	old, ok := a.tokens.Claims(Cookie(r, a.cookies.Name(ManageCookie)), TypeManage)
 	if ok && old.SID == login.JTI && old.Subject == login.Subject {
 		setCookie(w, a.cookies.Manage(manage))
 	}
 }
 
-func setCookie(w http.Header, c *http.Cookie) { w.Add("Set-Cookie", c.String()) }
+// setCookie adds the cookies to the answer's header w; nil is none.
+func setCookie(w http.Header, cookies ...*http.Cookie) {
+	for _, c := range cookies {
+		if c != nil {
+			w.Add("Set-Cookie", c.String())
+		}
+	}
+}
 
 // endedFor is how long an ended login is remembered. Renewed copies of it run out later than the token that was shown at
 // the logout (which the Python backend went by), but none later than TokenLifetime from then; the hour is for a renewal

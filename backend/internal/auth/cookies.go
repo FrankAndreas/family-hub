@@ -9,7 +9,8 @@ import (
 )
 
 const (
-	// SessionCookie has the session token, for every app at home (the cookie domain).
+	// SessionCookie has the session token, for every app at home (the cookie domain). They read it by this name, so it
+	// has no prefix: another app on the domain can set it too, but only to a login it has itself (README_DOCKER.md).
 	SessionCookie = "hub_session"
 	// ManageCookie has the manage token, for the hub alone.
 	ManageCookie = "hub_manage"
@@ -18,6 +19,12 @@ const (
 	// RenewMarkerCookie is set when a page load was sent through the hub to renew the login, so a renewal that doesn't
 	// take (say, a browser that drops the cookie) costs one detour a day rather than a loop. Its value is "1".
 	RenewMarkerCookie = "hub_renew_tried"
+
+	// HostPrefix starts the names of the cookies above but the session's over https. A browser keeps a cookie of such a
+	// name only if it is Secure, has the path / and no domain: set by the very address it is sent to, so another app on
+	// the family's domain can't plant one. Over plain http (development, tests) browsers refuse it: the names stay
+	// without.
+	HostPrefix = "__Host-"
 )
 
 const (
@@ -70,13 +77,21 @@ type Cookies struct {
 	Secure bool
 }
 
+// Name is the name the cookie has: with HostPrefix over https, but the session's.
+func (c Cookies) Name(name string) string {
+	if c.Secure && name != SessionCookie {
+		return HostPrefix + name
+	}
+	return name
+}
+
 // Session is the login for every app at home.
 func (c Cookies) Session(token string) *http.Cookie {
 	return &http.Cookie{Name: SessionCookie, Value: token, Path: "/", Domain: c.Domain,
 		MaxAge: seconds(TokenLifetime), Secure: c.Secure, HttpOnly: true, SameSite: http.SameSiteLaxMode}
 }
 
-// Manage is the login's second half, for the hub alone (no domain, only /api).
+// Manage is the login's second half, for the hub alone (no domain).
 func (c Cookies) Manage(token string) *http.Cookie {
 	return c.hubOnly(ManageCookie, token, TokenLifetime)
 }
@@ -87,24 +102,53 @@ func (c Cookies) Device(secret string) *http.Cookie {
 }
 
 func (c Cookies) hubOnly(name, value string, lifetime time.Duration) *http.Cookie {
-	return &http.Cookie{Name: name, Value: value, Path: "/api",
+	return &http.Cookie{Name: c.Name(name), Value: value, Path: c.path(name),
 		MaxAge: seconds(lifetime), Secure: c.Secure, HttpOnly: true, SameSite: http.SameSiteStrictMode}
 }
 
-// RenewMarker is the mark that a renewal was tried today.
+// RenewMarker is the mark that a renewal was tried today, on the app's address (the gate's answer sets it).
 func (c Cookies) RenewMarker() *http.Cookie {
-	return &http.Cookie{Name: RenewMarkerCookie, Value: "1", Path: "/",
+	return &http.Cookie{Name: c.Name(RenewMarkerCookie), Value: "1", Path: "/",
 		MaxAge: seconds(renewMarkerLifetime), Secure: c.Secure, HttpOnly: true, SameSite: http.SameSiteLaxMode}
 }
 
-// Clear ends the login in the browser: the session and manage cookies, empty and expired. The device stays known.
+// path is where the cookie of this name (without the prefix) is sent: a __Host- cookie must have /; the hub-only ones
+// over plain http, as before, only /api.
+func (c Cookies) path(name string) string {
+	if c.Secure || name == RenewMarkerCookie || name == SessionCookie {
+		return "/"
+	}
+	return "/api"
+}
+
+// Retired deletes the cookie of this name (without the prefix) as the hub set it before it had HostPrefix: whoever sets
+// the new name sends it along, so a browser keeps no old copy. Nil over plain http, where the name is still in use.
+func (c Cookies) Retired(name string) *http.Cookie {
+	if !c.Secure || name == SessionCookie {
+		return nil
+	}
+	old := &http.Cookie{Name: name, Path: "/api", Secure: true, HttpOnly: true, SameSite: http.SameSiteStrictMode}
+	if name == RenewMarkerCookie {
+		old.Path, old.SameSite = "/", http.SameSiteLaxMode
+	}
+	return expired(old)
+}
+
+// Clear ends the login in the browser: the session and manage cookies (and the manage cookie's old name), empty and
+// expired. The device stays known.
 func (c Cookies) Clear() []*http.Cookie {
-	cleared := []*http.Cookie{c.Session(""), c.Manage("")}
-	for _, cookie := range cleared {
-		// Below 0 is how net/http writes "Max-Age=0"
-		cookie.MaxAge, cookie.Expires = -1, time.Unix(0, 0)
+	cleared := []*http.Cookie{expired(c.Session("")), expired(c.Manage(""))}
+	if old := c.Retired(ManageCookie); old != nil {
+		cleared = append(cleared, old)
 	}
 	return cleared
+}
+
+// expired makes the cookie one the browser deletes.
+func expired(cookie *http.Cookie) *http.Cookie {
+	// Below 0 is how net/http writes "Max-Age=0"
+	cookie.Value, cookie.MaxAge, cookie.Expires = "", -1, time.Unix(0, 0)
+	return cookie
 }
 
 func seconds(d time.Duration) int { return int(d / time.Second) }

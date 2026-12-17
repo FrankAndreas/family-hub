@@ -53,6 +53,37 @@ func TestManageCookieFlags(t *testing.T) {
 	}
 }
 
+// Over https the manage cookie is __Host-hub_manage, which another app on the family's domain can't set; one under the
+// old name, planted or from before, is never read, and the hub deletes it. Such a browser logs in again to manage.
+func TestTheManageCookieIsTheHubsOwn(t *testing.T) {
+	w := apitest.New(t, map[string]string{"COOKIE_DOMAIN": "local.example.ch", "COOKIE_INSECURE": ""})
+	got := w.Login(apitest.Admin)
+	manage := got.Cookies()["__Host-hub_manage"]
+	if manage == nil || manage.Path != "/" || manage.Domain != "" || !manage.Secure {
+		t.Fatalf("%v, want a __Host- cookie", got.Header["Set-Cookie"])
+	}
+	if old := got.Cookies()[auth.ManageCookie]; old == nil || old.MaxAge >= 0 || old.Path != "/api" {
+		t.Errorf("%v, want the old name deleted", old)
+	}
+	w.Get("/api/people").Want(200, "")
+	w.SetCookie("__Host-hub_manage", "")
+	w.SetCookie(auth.ManageCookie, manage.Value)
+	w.Get("/api/people").Want(403, "login_again")
+	// One login and it manages again
+	w.Login(apitest.Admin)
+	w.Get("/api/people").Want(200, "")
+	if w.Cookie(auth.ManageCookie) != "" {
+		t.Error("the old cookie stayed")
+	}
+	// Logging out clears both names
+	cleared := w.Call("POST", "/api/logout", nil).Cookies()
+	for _, name := range []string{auth.SessionCookie, "__Host-hub_manage", auth.ManageCookie} {
+		if c := cleared[name]; c == nil || c.MaxAge >= 0 {
+			t.Errorf("%s: %v, want it cleared", name, c)
+		}
+	}
+}
+
 func TestInactivePersonCantLogIn(t *testing.T) {
 	w := apitest.New(t, nil)
 	w.AddPerson(apitest.Person{Name: "Lena", Inactive: true})
@@ -402,11 +433,11 @@ func TestALoginInUseIsRenewed(t *testing.T) {
 	now := start.Add(2 * 24 * time.Hour)
 	w.SetNow(now)
 	cookies := w.Get("/api/me").Cookies()
-	session, manage := cookies[auth.SessionCookie], cookies[auth.ManageCookie]
+	session, manage := cookies[auth.SessionCookie], cookies[auth.HostPrefix+auth.ManageCookie]
 	if session == nil || manage == nil {
 		t.Fatalf("renewed only %v", cookies)
 	}
-	if session.Domain != "local.example.ch" || !session.Secure || manage.Domain != "" || manage.Path != "/api" {
+	if session.Domain != "local.example.ch" || !session.Secure || manage.Domain != "" || manage.Path != "/" {
 		t.Errorf("cookies %s; %s", session, manage)
 	}
 	s, m := claims(t, w, session.Value, "session"), claims(t, w, manage.Value, "manage")
