@@ -215,14 +215,25 @@ previous_name() {
 backend_sh() {
     if [ -z "$backend_cid" ]; then
         compose run --rm --no-deps -T --entrypoint sh backend -c "$@"
-    elif [ "$(docker inspect -f '{{.State.Status}}' "$backend_cid")" = running ]; then
-        docker exec "$backend_cid" sh -c "$@"
-    else
-        # Not "compose run": the compose file may name another image by now, perhaps a broken one
-        docker run --rm --network none --volumes-from "$backend_cid" -e "DATABASE_URL=$database_url" \
-            --user "$(docker inspect -f '{{.Config.User}}' "$backend_cid")" --entrypoint sh \
-            "${old_backend:-$(docker inspect -f '{{.Image}}' "$backend_cid")}" -c "$@"
+        return
     fi
+    if [ "$(docker inspect -f '{{.State.Status}}' "$backend_cid")" = running ]; then
+        # A backend that keeps crashing can look running and be restarting a moment later: then Docker refuses the
+        # command before it starts (nothing was written yet), and the one-off container below does it instead
+        local refusal status=0
+        refusal=$(mktemp)
+        docker exec "$backend_cid" sh -c "$@" 2>"$refusal" || status=$?
+        if [ "$status" -eq 0 ] || ! grep -qE "^Error response from daemon: .*(is restarting|is not running)" "$refusal"; then
+            cat "$refusal" >&2
+            rm -f "$refusal"
+            return "$status"
+        fi
+        rm -f "$refusal"
+    fi
+    # Not "compose run": the compose file may name another image by now, perhaps a broken one
+    docker run --rm --network none --volumes-from "$backend_cid" -e "DATABASE_URL=$database_url" \
+        --user "$(docker inspect -f '{{.Config.User}}' "$backend_cid")" --entrypoint sh \
+        "${old_backend:-$(docker inspect -f '{{.Image}}' "$backend_cid")}" -c "$@"
 }
 
 # True if the backend itself says that it is healthy, asked in its container
