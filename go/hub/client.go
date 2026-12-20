@@ -37,14 +37,18 @@ const (
 // ErrUnavailable means the hub didn't answer, or not as expected: nobody is let in.
 var ErrUnavailable = errors.New("hub unavailable")
 
-// Person is someone the hub knows. Color is "" when the person has none.
+// Person is someone the hub knows. Color is "" when the person has none. EmailShared is true when the hub shares
+// addresses with this app (the key "email" came, with an address or null); Email is then the address, "" when the
+// person has none. Without EmailShared, Email is always "".
 type Person struct {
-	ID       int
-	Name     string
-	Role     string
-	Language string
-	Theme    string
-	Color    string
+	ID          int
+	Name        string
+	Role        string
+	Language    string
+	Theme       string
+	Color       string
+	Email       string
+	EmailShared bool
 }
 
 // Login is a request's login. At home Token is the hub's token; from outside (OutsideIP: the visitor's
@@ -173,12 +177,27 @@ func (c *Client) http(path string, headers map[string]string) (int, []byte, erro
 }
 
 type personJSON struct {
-	ID       *int    `json:"id"`
-	Name     string  `json:"name"`
-	Role     string  `json:"role"`
-	Color    *string `json:"color"`
-	Language string  `json:"language"`
-	Theme    string  `json:"theme"`
+	ID       *int        `json:"id"`
+	Name     string      `json:"name"`
+	Role     string      `json:"role"`
+	Color    *string     `json:"color"`
+	Language string      `json:"language"`
+	Theme    string      `json:"theme"`
+	Email    sharedEmail `json:"email"`
+}
+
+// sharedEmail tells a key that is absent (not shared) from one that is null (shared, no address).
+type sharedEmail struct {
+	Shared  bool
+	Address string
+}
+
+func (e *sharedEmail) UnmarshalJSON(data []byte) error {
+	e.Shared = true
+	if string(data) == "null" {
+		return nil
+	}
+	return json.Unmarshal(data, &e.Address)
 }
 
 func (p personJSON) person() (Person, error) {
@@ -189,6 +208,7 @@ func (p personJSON) person() (Person, error) {
 	if p.Color != nil {
 		person.Color = *p.Color
 	}
+	person.EmailShared, person.Email = p.Email.Shared, p.Email.Address
 	if person.Language == "" {
 		person.Language = "de"
 	}

@@ -540,3 +540,54 @@ func TestAppKeyFromTheEnvironmentOrTheDefault(t *testing.T) {
 		t.Errorf("from the environment: %q", got)
 	}
 }
+
+func TestPersonEmailShared(t *testing.T) {
+	person := map[string]any{"id": 7, "name": "Mia", "role": "PARENT", "email": "mia@example.org"}
+	newHTTPHub(t, map[string]answer{
+		"/api/session?app=survey": {200, sessionBody(person)},
+		"/api/apps/survey/people": {200, `[{"id": 7, "name": "Mia", "role": "PARENT", "email": "mia@example.org"}]`},
+	})
+	client := &hub.Client{DefaultAppKey: "survey"}
+	found, err := client.FetchSession(home("tok"))
+	if err != nil || !found.Person.EmailShared || found.Person.Email != "mia@example.org" {
+		t.Fatalf("session %+v, %v", found.Person, err)
+	}
+	people, err := client.FetchPeople(home("tok"))
+	if err != nil || len(people) != 1 || !people[0].EmailShared || people[0].Email != "mia@example.org" {
+		t.Fatalf("people %+v, %v", people, err)
+	}
+}
+
+func TestPersonEmailSharedButNone(t *testing.T) {
+	person := map[string]any{"id": 7, "name": "Mia", "role": "PARENT", "email": nil}
+	newHTTPHub(t, map[string]answer{
+		"/api/session?app=survey": {200, sessionBody(person)},
+		"/api/apps/survey/people": {200, `[{"id": 7, "name": "Mia", "role": "PARENT", "email": null}]`},
+	})
+	client := &hub.Client{DefaultAppKey: "survey"}
+	found, err := client.FetchSession(home("tok"))
+	if err != nil || !found.Person.EmailShared || found.Person.Email != "" {
+		t.Fatalf("session %+v, %v", found.Person, err)
+	}
+	people, err := client.FetchPeople(home("tok"))
+	if err != nil || len(people) != 1 || !people[0].EmailShared || people[0].Email != "" {
+		t.Fatalf("people %+v, %v", people, err)
+	}
+}
+
+func TestPersonEmailNotShared(t *testing.T) {
+	person := map[string]any{"id": 7, "name": "Mia", "role": "PARENT"}
+	newHTTPHub(t, map[string]answer{
+		"/api/session?app=survey": {200, sessionBody(person)},
+		"/api/apps/survey/people": {200, `[{"id": 7, "name": "Mia", "role": "PARENT"}]`},
+	})
+	client := &hub.Client{DefaultAppKey: "survey"}
+	found, err := client.FetchSession(home("tok"))
+	if err != nil || found.Person.EmailShared || found.Person.Email != "" {
+		t.Fatalf("session %+v, %v", found.Person, err)
+	}
+	people, err := client.FetchPeople(home("tok"))
+	if err != nil || len(people) != 1 || people[0].EmailShared || people[0].Email != "" {
+		t.Fatalf("people %+v, %v", people, err)
+	}
+}

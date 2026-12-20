@@ -73,3 +73,33 @@ func TestChangingAnUnknownPersonFailsLoudly(t *testing.T) {
 		}()
 	}
 }
+
+func TestASharedAddressReachesTheClient(t *testing.T) {
+	t.Setenv("HUB_APP_KEY", "survey")
+	client := &hub.Client{DefaultAppKey: "survey"}
+	h := fakehub.New(client)
+	token := h.Add("Mia", "PARENT", fakehub.Email("mia@example.org"))
+	h.Add("Ben", "CHILD")
+
+	// Not shared by default: the key is absent
+	found, err := client.FetchSession(hub.Login{Token: token})
+	if err != nil || found.Person.EmailShared || found.Person.Email != "" {
+		t.Fatalf("not shared: %+v, %v", found.Person, err)
+	}
+
+	h.ShareEmails(true)
+	found, err = client.FetchSession(hub.Login{Token: token})
+	if err != nil || !found.Person.EmailShared || found.Person.Email != "mia@example.org" {
+		t.Fatalf("shared: %+v, %v", found.Person, err)
+	}
+	people, err := client.FetchPeople(hub.Login{Token: token})
+	if err != nil || len(people) != 2 {
+		t.Fatalf("people %+v, %v", people, err)
+	}
+	for _, p := range people {
+		wantAddress := map[string]string{"Mia": "mia@example.org", "Ben": ""}[p.Name]
+		if !p.EmailShared || p.Email != wantAddress {
+			t.Fatalf("%s: %+v", p.Name, p)
+		}
+	}
+}

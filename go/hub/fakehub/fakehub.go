@@ -31,6 +31,7 @@ type Hub struct {
 	people   map[string]hub.Person
 	access   map[string]bool
 	renewing map[string]bool
+	share    bool
 	down     bool
 	nextID   int
 }
@@ -54,6 +55,18 @@ func Language(l string) Option { return func(p *hub.Person, _ *bool) { p.Languag
 func Color(c string) Option    { return func(p *hub.Person, _ *bool) { p.Color = c } }
 func ID(id int) Option         { return func(p *hub.Person, _ *bool) { p.ID = id } }
 func Theme(t string) Option    { return func(p *hub.Person, _ *bool) { p.Theme = t } }
+
+// Email gives the person an address (what the hub holds; it reaches the client only after ShareEmails(true)).
+func Email(address string) Option { return func(p *hub.Person, _ *bool) { p.Email = address } }
+
+// ShareEmails makes the hub send the key "email" (the address, null when the person has none), as it does for an
+// app whose tile shares addresses. Off by default: the key is absent.
+func (h *Hub) ShareEmails(share bool) {
+	h.mu.Lock()
+	h.share = share
+	h.mu.Unlock()
+	h.changed()
+}
 
 // Down makes the hub stop answering (true) or answer again (false).
 func (h *Hub) Down(down bool) {
@@ -217,14 +230,22 @@ func (h *Hub) caller(headers map[string]string) (hub.Person, bool) {
 	return hub.Person{}, false
 }
 
-func personJSON(p hub.Person) map[string]any {
+func personJSON(p hub.Person, share bool) map[string]any {
 	var color any
 	if p.Color != "" {
 		color = p.Color
 	}
-	return map[string]any{
+	out := map[string]any{
 		"id": p.ID, "name": p.Name, "role": p.Role, "color": color, "language": p.Language, "theme": p.Theme,
 	}
+	if share {
+		var email any
+		if p.Email != "" {
+			email = p.Email
+		}
+		out["email"] = email
+	}
+	return out
 }
 
 var peopleOf = regexp.MustCompile(`^/api/apps/([^/]+)/people$`)
@@ -258,7 +279,7 @@ func (h *Hub) answer(path string, headers map[string]string) (int, any) {
 		}
 		_, outside := headers["Cf-Connecting-Ip"]
 		answer := map[string]any{
-			"valid": true, "person": personJSON(caller), "renew": !outside && h.renewing[caller.Name],
+			"valid": true, "person": personJSON(caller, h.share), "renew": !outside && h.renewing[caller.Name],
 		}
 		if app := query.Get("app"); app != "" {
 			answer["access"] = app == ours && h.access[caller.Name]
@@ -288,7 +309,7 @@ func (h *Hub) answer(path string, headers map[string]string) (int, any) {
 		})
 		out := make([]map[string]any, 0, len(listed))
 		for _, p := range listed {
-			out = append(out, personJSON(p))
+			out = append(out, personJSON(p, h.share))
 		}
 		return 200, out
 	}
