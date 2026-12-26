@@ -1,4 +1,4 @@
 pytest>=9.2.0
 # The hub's and Cloudflare's tokens, and the test's own TLS certificate (tests/conftest.py)
 pyjwt==2.15.1
-cryptography==50.0.2
+cryptography==51.0.1
