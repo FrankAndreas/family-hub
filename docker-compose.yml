@@ -17,8 +17,9 @@ services:
     user: "${PUID:-999}:${PGID:-999}"
     volumes:
       - ./data:/app/data          # SQLite database and the signing key
-      # The wall's photo frame: a NAS folder, read-only (and PHOTO_DIR=/photos in .env). See README_DOCKER.md, "The wall"
-      # - /volume1/photo/Familie/Rahmen:/photos:ro
+      # The wall's photo frame: a NAS folder, read-only (PHOTO_FOLDER and PHOTO_DIR=/photos in .env). See README_DOCKER.md, "The wall".
+      # Without one, nothing is mounted there that could be read
+      - ${PHOTO_FOLDER:-/dev/null}:/photos:ro
     environment:
       - DATABASE_URL=sqlite:///./data/hub.db
       - DATA_DIR=./data
