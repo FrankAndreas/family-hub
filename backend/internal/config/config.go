@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"net"
 	"net/http"
+	"os"
 	"net/netip"
 	"net/url"
 	"regexp"
@@ -47,7 +48,7 @@ type Settings struct {
 	MailOutbox string
 	// PlannerURL is the planner as the backend reaches it, for the wall; empty: no calendar screen.
 	PlannerURL string
-	// PhotoDir is the wall's photo folder inside the container; empty: no photos.
+	// PhotoDir is the wall's photo folder inside the container; empty: no photos (see photoDir).
 	PhotoDir string
 	// WallHosts are the names /api/wall/* answers under; empty: any.
 	WallHosts []string
@@ -86,7 +87,7 @@ func FromEnv(getenv func(string) string) (Settings, error) {
 		HubPublicURL:    env("HUB_PUBLIC_URL"),
 		MailOutbox:      env("MAIL_OUTBOX"),
 		PlannerURL:      strings.TrimRight(env("PLANNER_URL"), "/"),
-		PhotoDir:        env("PHOTO_DIR"),
+		PhotoDir:        photoDir(env("PHOTO_DIR")),
 		WallHosts:       list(strings.ToLower(env("WALL_HOSTS"))),
 		AllowedHosts:    list(strings.ToLower(env("ALLOWED_HOSTS"))),
 	}
@@ -102,6 +103,15 @@ func FromEnv(getenv func(string) string) (Settings, error) {
 		return Settings{}, errors.New("COOKIE_DOMAIN must be a domain alone (e.g. local.<domain>)")
 	}
 	return s, nil
+}
+
+// photoDir is PHOTO_DIR, or "" when something other than a folder is there: docker-compose.yml always says /photos, and
+// mounts /dev/null there when .env names no PHOTO_FOLDER. A folder that is missing stays: that is a mistake to notice.
+func photoDir(path string) string {
+	if info, err := os.Stat(path); err == nil && !info.IsDir() {
+		return ""
+	}
+	return path
 }
 
 // value is the variable without spaces around it; def when nothing is left.

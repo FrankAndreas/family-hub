@@ -154,7 +154,8 @@ the place for the weather, how long each screen shows, the night and the wall's 
    `ALLOWED_HOSTS=kalender.local.<domain>,<NAS_IP>`. Without it the calendar screen stays away and the hub's log says
    so.
 2. **Photos**: in `.env`, set `PHOTO_FOLDER` to the folder on the NAS (e.g. a Synology Photos shared album's folder
-   `/volume1/photo/Familie/Rahmen`; the hub can only read it) and `PHOTO_DIR=/photos`. Subfolders count; Synology's `@eaDir`, `#recycle` and `#snapshot` don't. The hub keeps scaled copies in
+   `/volume1/photo/Familie/Rahmen`; the hub can only read it). Empty: no photos. Subfolders count; Synology's
+   `@eaDir`, `#recycle` and `#snapshot` don't. The hub keeps scaled copies in
    `data/photo-cache/` (at most ~500 MB). The backend's user (PUID) needs read access to the folder.
    A photo of more than 64 megapixels isn't shown (the log names it once): some formats are decoded whole, and that
    would take more memory than the NAS can spare. Phones' usual modes (up to 48) and most cameras (up to 61) stay

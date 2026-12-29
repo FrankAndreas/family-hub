@@ -403,9 +403,12 @@ func TestPruneKeepsUnderLimit(t *testing.T) {
 }
 
 func TestNoFolder404(t *testing.T) {
-	w := apitest.New(t, nil)
-	w.Get("/api/wall/photos").Want(404, "no_photos")
-	w.Get("/api/wall/photos/0123456789abcdef").Want(404, "photo_not_found")
+	// /dev/null is what docker-compose.yml mounts without a PHOTO_FOLDER
+	for _, env := range []map[string]string{nil, {"PHOTO_DIR": "/dev/null"}} {
+		w := apitest.New(t, env)
+		w.Get("/api/wall/photos").Want(404, "no_photos")
+		w.Get("/api/wall/photos/0123456789abcdef").Want(404, "photo_not_found")
+	}
 }
 
 func TestPhotosRefusedThroughTunnel(t *testing.T) {
