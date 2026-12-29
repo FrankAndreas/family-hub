@@ -153,9 +153,8 @@ the place for the weather, how long each screen shows, the night and the wall's 
    in its `ALLOWED_HOSTS`, so add the NAS IP there too, in the planner's `.env`:
    `ALLOWED_HOSTS=kalender.local.<domain>,<NAS_IP>`. Without it the calendar screen stays away and the hub's log says
    so.
-2. **Photos**: in `compose.yaml`, un-comment the read-only mount under the backend's `volumes` and put in the folder
-   (e.g. a Synology Photos shared album's folder `/volume1/photo/Familie/Rahmen`); then `PHOTO_DIR=/photos` in
-   `.env`. Subfolders count; Synology's `@eaDir`, `#recycle` and `#snapshot` don't. The hub keeps scaled copies in
+2. **Photos**: in `.env`, set `PHOTO_FOLDER` to the folder on the NAS (e.g. a Synology Photos shared album's folder
+   `/volume1/photo/Familie/Rahmen`; the hub can only read it) and `PHOTO_DIR=/photos`. Subfolders count; Synology's `@eaDir`, `#recycle` and `#snapshot` don't. The hub keeps scaled copies in
    `data/photo-cache/` (at most ~500 MB). The backend's user (PUID) needs read access to the folder.
    A photo of more than 64 megapixels isn't shown (the log names it once): some formats are decoded whole, and that
    would take more memory than the NAS can spare. Phones' usual modes (up to 48) and most cameras (up to 61) stay
@@ -372,6 +371,14 @@ To deploy right away from your computer:
 cp .deploy.env.example .deploy.env   # once; then set NAS_HOST and NAS_DIR
 scripts/deploy-nas.sh
 ```
+
+It shows how the NAS's `nas-update.sh` and `compose.yaml` differ from this repository's files, replaces each only after
+you confirm, and runs the update. The old compose file stays beside the new one as `compose.yaml.before-<time>`.
+
+**Keep what is special about your installation in the NAS's `.env`** (ports, folders, keys): the script never copies or
+shows that file. A change made by hand in `compose.yaml` shows up in the differences as a line with `-` and is gone once
+you confirm; answer `N` to keep the file as it is. `--yes` asks nothing and leaves a `compose.yaml` that differs alone;
+`--force` restarts the app even without a new version, e.g. after editing `.env`.
 
 ### Rolling back an update by hand
 
