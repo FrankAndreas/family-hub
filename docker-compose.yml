@@ -17,8 +17,8 @@ services:
     user: "${PUID:-999}:${PGID:-999}"
     volumes:
       - ./data:/app/data          # SQLite database and the signing key
-      # The wall's photo frame: a NAS folder, read-only (PHOTO_FOLDER and PHOTO_DIR=/photos in .env). See README_DOCKER.md, "The wall".
-      # Without one, nothing is mounted there that could be read
+      # The wall's photo frame: a NAS folder, read-only (PHOTO_FOLDER in .env). See README_DOCKER.md, "The wall".
+      # Without one, /dev/null is mounted there, which the backend takes as "no photos"
       - ${PHOTO_FOLDER:-/dev/null}:/photos:ro
     environment:
       - DATABASE_URL=sqlite:///./data/hub.db
@@ -43,9 +43,9 @@ services:
       - MAIL_FROM=${MAIL_FROM:-}
       - HUB_PUBLIC_URL=${HUB_PUBLIC_URL:-}
       # The wall (README_DOCKER.md, "The wall"): the planner as the backend reaches it, the photo folder in the
-      # container, and the names the wall answers under (e.g. home.local.<domain>)
+      # container (where PHOTO_FOLDER is mounted, above), and the names the wall answers under (e.g. home.local.<domain>)
       - PLANNER_URL=${PLANNER_URL:-}
-      - PHOTO_DIR=${PHOTO_DIR:-}
+      - PHOTO_DIR=/photos
       - WALL_HOSTS=${WALL_HOSTS:-}
       # A soft memory cap (Go's garbage collector works harder near it)
       - GOMEMLIMIT=64MiB

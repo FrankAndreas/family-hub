@@ -185,6 +185,7 @@ func TestTheSummarySaysWhatIsOn(t *testing.T) {
 		{"outside", map[string]string{"CF_TEAM_DOMAIN": "x", "CF_AUDIENCE": "y"}, "Login from outside: on. Mails: off.", []string{anyName}},
 		{"half of outside", map[string]string{"CF_TEAM_DOMAIN": "x"}, "Login from outside: off. Mails: off.", []string{noAudience, anyName}},
 		{"an open wall", map[string]string{"PHOTO_DIR": "/photos"}, "Login from outside: off. Mails: off.", []string{openWall, anyName}},
+		{"no photo folder mounted", map[string]string{"PHOTO_DIR": "/dev/null"}, "Login from outside: off. Mails: off.", []string{anyName}},
 		{"an open calendar", map[string]string{"PLANNER_URL": "http://planner"}, "Login from outside: off. Mails: off.", []string{openWall, anyName}},
 		{"a closed wall", map[string]string{"PHOTO_DIR": "/photos", "WALL_HOSTS": "home"}, "Login from outside: off. Mails: off.", nil},
 	} {
