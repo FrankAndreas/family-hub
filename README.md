@@ -30,7 +30,7 @@ same stack and look. German by default, English per person.
 - **Start page**: at home every app, linking to its home address; outside only the apps with an outside address. An
   app without a tunnel route is home-only, and its address never leaves the house.
 - **The wall** (`/wall`): the screen on the wall, without a login and at home only. In turn today's and tomorrow's
-  events from family-planner, clock and weather (Open-Meteo, asked by the hub with the place rounded to ~1 km), and
+  events from family-planner, today's open chores (family-chore) and the menu (family-meal-planner), clock and weather (Open-Meteo, asked by the hub with the place rounded to ~1 km), and
   photos from a NAS folder, scaled down by the hub. A tap holds a screen; at night it's dimmed or black.
 
 Design: [docs/superpowers/specs/2026-10-29-family-hub-design.md](docs/superpowers/specs/2026-10-29-family-hub-design.md).

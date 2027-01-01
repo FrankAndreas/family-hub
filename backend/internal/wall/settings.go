@@ -19,6 +19,7 @@ import (
 type Settings struct {
 	Latitude, Longitude *float64
 	CalendarSeconds     int64
+	TodaySeconds        int64
 	ClockSeconds        int64
 	PhotoSeconds        int64
 	PhotosPerRound      int64
@@ -32,7 +33,7 @@ type Settings struct {
 func Defaults() Settings {
 	from, to := "22:00", "06:30"
 	return Settings{
-		CalendarSeconds: 30, ClockSeconds: 15, PhotoSeconds: 8, PhotosPerRound: 4, HoldMinutes: 3,
+		CalendarSeconds: 30, TodaySeconds: 20, ClockSeconds: 15, PhotoSeconds: 8, PhotosPerRound: 4, HoldMinutes: 3,
 		NightFrom: &from, NightTo: &to, NightStyle: "dim", Theme: config.DefaultTheme,
 	}
 }
@@ -43,6 +44,16 @@ func Load(ctx context.Context, conn *sql.DB) (Settings, error) {
 	if errors.Is(err, sql.ErrNoRows) {
 		return Defaults(), nil
 	}
+	todaySeconds := Defaults().TodaySeconds
+	if err == nil {
+		// Apart, in a table added later: settings saved before have none
+		var saved int64
+		if saved, err = q.New(conn).WallTodaySeconds(ctx); err == nil {
+			todaySeconds = saved
+		} else if errors.Is(err, sql.ErrNoRows) {
+			err = nil
+		}
+	}
 	if err != nil {
 		if ctx.Err() != nil {
 			return Settings{}, ctx.Err()
@@ -51,7 +62,7 @@ func Load(ctx context.Context, conn *sql.DB) (Settings, error) {
 	}
 	s := Settings{
 		Latitude: float(row.Latitude), Longitude: float(row.Longitude),
-		CalendarSeconds: row.CalendarSeconds, ClockSeconds: row.ClockSeconds, PhotoSeconds: row.PhotoSeconds,
+		CalendarSeconds: row.CalendarSeconds, TodaySeconds: todaySeconds, ClockSeconds: row.ClockSeconds, PhotoSeconds: row.PhotoSeconds,
 		PhotosPerRound: row.PhotosPerRound, HoldMinutes: row.HoldMinutes,
 		NightFrom: text(row.NightFrom), NightTo: text(row.NightTo), NightStyle: row.NightStyle,
 		Theme: row.Theme.String,
@@ -76,6 +87,9 @@ func Save(ctx context.Context, conn *sql.DB, actor q.Person, s Settings) error {
 			NightFrom: nullable(s.NightFrom), NightTo: nullable(s.NightTo), NightStyle: s.NightStyle,
 			Theme: sql.NullString{String: s.Theme, Valid: true},
 		})
+		if err == nil {
+			err = tx.SaveWallTodaySeconds(ctx, s.TodaySeconds)
+		}
 		if err != nil {
 			return fmt.Errorf("saving the wall's settings: %w", err)
 		}

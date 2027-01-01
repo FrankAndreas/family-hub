@@ -28,6 +28,9 @@ const backendEnv: Record<string, string> = {
     // sees it from the container
     PHOTO_DIR: photos,
     PLANNER_URL: 'http://host.docker.internal:8111',
+    CHORES_URL: 'http://host.docker.internal:8111/chores',
+    MEALS_URL: 'http://host.docker.internal:8111/meals',
+    WALL_KEY: 'e2e',
     // The container has no time zone of its own: the wall's "today" must be the browser's and the planner's
     TZ: process.env.TZ || Intl.DateTimeFormat().resolvedOptions().timeZone,
 };

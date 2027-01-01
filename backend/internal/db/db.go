@@ -1,6 +1,6 @@
 // Package db opens the SQLite database and brings it to the schema of version 0010, the last migration (Alembic) of
 // the Python backend this one replaced. The Go backend does not migrate: an empty database gets the schema, a
-// database at 0010 is used as it is, anything else is refused.
+// database at 0010 is used as it is, anything else is refused. Both get the tables added since (added.sql).
 package db
 
 import (
@@ -26,6 +26,11 @@ const Head = "0010"
 //
 //go:embed create_0010.sql
 var createSchema string
+
+// added.sql makes the tables this backend has added since, where they are missing.
+//
+//go:embed added.sql
+var addedSchema string
 
 // Open opens the database of a URL (sqlite:///relative.db, sqlite:////absolute.db), creating its
 // folder. Every connection enforces foreign keys; there is exactly one connection, which serialises all access
@@ -94,6 +99,9 @@ func Setup(conn *sql.DB) error {
 	if len(versions) != 1 || versions[0] != Head {
 		return fmt.Errorf("db: the database is at version %q, this backend needs %s", strings.Join(versions, ","), Head)
 	}
+	if _, err := conn.Exec(addedSchema); err != nil {
+		return fmt.Errorf("db: adding the new tables: %w", err)
+	}
 	return nil
 }
 
@@ -105,6 +113,9 @@ func create(conn *sql.DB) error {
 	defer tx.Rollback()
 	if _, err := tx.Exec(createSchema); err != nil {
 		return fmt.Errorf("db: creating the schema: %w", err)
+	}
+	if _, err := tx.Exec(addedSchema); err != nil {
+		return fmt.Errorf("db: adding the new tables: %w", err)
 	}
 	if err := q.New(tx).RecordVersion(context.Background(), Head); err != nil {
 		return fmt.Errorf("db: %w", err)

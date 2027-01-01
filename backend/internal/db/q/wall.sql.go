@@ -52,6 +52,15 @@ func (q *Queries) SaveWallSettings(ctx context.Context, arg SaveWallSettingsPara
 	return err
 }
 
+const saveWallTodaySeconds = `-- name: SaveWallTodaySeconds :exec
+INSERT INTO wall_today (id, seconds) VALUES (1, ?) ON CONFLICT (id) DO UPDATE SET seconds = excluded.seconds
+`
+
+func (q *Queries) SaveWallTodaySeconds(ctx context.Context, seconds int64) error {
+	_, err := q.db.ExecContext(ctx, saveWallTodaySeconds, seconds)
+	return err
+}
+
 const wallSettings = `-- name: WallSettings :one
 SELECT id, latitude, longitude, calendar_seconds, clock_seconds, photo_seconds, photos_per_round, hold_minutes, night_from, night_to, night_style, theme FROM wall_settings WHERE id = 1
 `
@@ -74,4 +83,15 @@ func (q *Queries) WallSettings(ctx context.Context) (WallSetting, error) {
 		&i.Theme,
 	)
 	return i, err
+}
+
+const wallTodaySeconds = `-- name: WallTodaySeconds :one
+SELECT seconds FROM wall_today WHERE id = 1
+`
+
+func (q *Queries) WallTodaySeconds(ctx context.Context) (int64, error) {
+	row := q.db.QueryRowContext(ctx, wallTodaySeconds)
+	var seconds int64
+	err := row.Scan(&seconds)
+	return seconds, err
 }

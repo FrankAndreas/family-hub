@@ -10,9 +10,10 @@ import { useNow } from '../wall/useNow';
 import ClockScreen from '../wall/ClockScreen';
 import { useNightlyReload } from '../wall/nightlyReload';
 import PhotoScreen from '../wall/PhotoScreen';
+import TodayScreen from '../wall/TodayScreen';
 import { localDay, pickDays } from '../wall/format';
 import { buildCycle, holdUntil, isNight, wakeUntil } from '../wall/rotation';
-import type { WallConfig, WallDay, Weather } from '../wall/types';
+import type { WallConfig, WallDay, WallToday, Weather } from '../wall/types';
 
 const MINUTE = 60_000;
 
@@ -36,7 +37,7 @@ function usePoll<T>(url: string, everyMs: number, enabled = true): T | null {
 
 const probe = () => api.get('/api/wall/config');
 
-// The wall (spec 2026-12-02 wall view): no login, view only. Rotates calendar → clock & weather → a round of photos;
+// The wall (spec 2026-12-02 wall view): no login, view only. Rotates calendar → chores & menu → clock & weather → a round of photos;
 // a tap holds the screen for a while; at night dim or black, a tap wakes it for 2 minutes
 export default function Wall() {
     const { t } = useTranslation();
@@ -46,6 +47,9 @@ export default function Wall() {
     // Asked again as soon as the date changes (the day in the address; the backend goes by its own clock)
     const events = usePoll<{ days: WallDay[] }>(`/api/wall/events?day=${today}`, 5 * MINUTE, cfg?.screens.calendar ?? false);
     const days = useMemo(() => pickDays(events?.days ?? [], today), [events, today]);
+    const chores = usePoll<WallToday>(`/api/wall/today?day=${today}`, 5 * MINUTE, cfg?.screens.today ?? false);
+    // Yesterday's answer says nothing of today (after midnight, while the hub can't be reached)
+    const todayData = chores?.date === today ? chores : null;
     const weather = usePoll<Weather>('/api/wall/weather', 30 * MINUTE, cfg?.screens.weather ?? false);
     const photos = usePoll<{ ids: string[] }>('/api/wall/photos', 30 * MINUTE, cfg?.screens.photos ?? false);
     const photoIds = useMemo(() => photos?.ids ?? [], [photos]);
@@ -62,8 +66,8 @@ export default function Wall() {
     }, [cfg]);
 
     const cycle = useMemo(
-        () => (cfg ? buildCycle(cfg, { calendar: days.today !== null, photos: photoIds.length }) : []),
-        [cfg, days, photoIds.length],
+        () => (cfg ? buildCycle(cfg, { calendar: days.today !== null, today: todayData !== null, photos: photoIds.length }) : []),
+        [cfg, days, todayData, photoIds.length],
     );
     const slot = cycle.length ? cycle[pos % cycle.length] : null;
     const night = cfg !== null && now.getTime() >= wake && isNight(now, cfg.night_from, cfg.night_to);
@@ -107,6 +111,8 @@ export default function Wall() {
             : <div className="wall-black h-full" />;
     } else if (slot?.screen.kind === 'calendar' && days.today) {
         screen = <CalendarScreen today={days.today} tomorrow={days.tomorrow} />;
+    } else if (slot?.screen.kind === 'today' && todayData) {
+        screen = <TodayScreen data={todayData} />;
     } else if (slot?.screen.kind === 'photo') {
         const id = photoAt(slot.screen.index);
         if (id) screen = <PhotoScreen key={id} id={id} onError={advance} />;

@@ -102,7 +102,10 @@ func TestSetupCreatesTheSchemaOfExistingDatabases(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := normalised(t, migrated(t)); got != string(want) {
+	conn := migrated(t)
+	// What this backend has added since (added.sql)
+	exec(t, conn, "DROP TABLE wall_today")
+	if got := normalised(t, conn); got != string(want) {
 		t.Errorf("schema differs from schema_0010.sql\ngot:\n%s\nwant:\n%s", got, want)
 	}
 }
@@ -322,5 +325,25 @@ func TestAURLWithoutAFileIsExplained(t *testing.T) {
 		if err == nil || !strings.Contains(err.Error(), "DATABASE_URL names no file after sqlite:///") {
 			t.Errorf("%s: %v", what, err)
 		}
+	}
+}
+
+// A database of before gets the added table at the start and keeps what it has; its version stays, so the backend of
+// before still takes it after an undone update.
+func TestSetupAddsTheAddedTable(t *testing.T) {
+	conn := migrated(t)
+	exec(t, conn, "DROP TABLE wall_today")
+	if err := db.Setup(conn); err != nil {
+		t.Fatal(err)
+	}
+	exec(t, conn, "INSERT INTO wall_today (id, seconds) VALUES (1, 33)")
+	if err := db.Setup(conn); err != nil {
+		t.Fatal(err)
+	}
+	if n := count(t, conn, "wall_today WHERE seconds = 33"); n != 1 {
+		t.Errorf("%d rows, want the stored one", n)
+	}
+	if n := count(t, conn, "alembic_version WHERE version_num = '0010'"); n != 1 {
+		t.Error("the version changed")
 	}
 }

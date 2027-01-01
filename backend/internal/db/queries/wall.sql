@@ -10,3 +10,9 @@ ON CONFLICT (id) DO UPDATE SET latitude = excluded.latitude, longitude = exclude
 	photo_seconds = excluded.photo_seconds, photos_per_round = excluded.photos_per_round,
 	hold_minutes = excluded.hold_minutes, night_from = excluded.night_from, night_to = excluded.night_to,
 	night_style = excluded.night_style, theme = excluded.theme;
+
+-- name: WallTodaySeconds :one
+SELECT seconds FROM wall_today WHERE id = 1;
+
+-- name: SaveWallTodaySeconds :exec
+INSERT INTO wall_today (id, seconds) VALUES (1, ?) ON CONFLICT (id) DO UPDATE SET seconds = excluded.seconds;

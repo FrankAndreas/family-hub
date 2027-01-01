@@ -10,6 +10,7 @@ interface Settings {
     latitude: number | null;
     longitude: number | null;
     calendar_seconds: number;
+    today_seconds: number;
     clock_seconds: number;
     photo_seconds: number;
     photos_per_round: number;
@@ -20,9 +21,10 @@ interface Settings {
     theme: string;
 }
 
-type NumberField = 'calendar_seconds' | 'clock_seconds' | 'photo_seconds' | 'photos_per_round' | 'hold_minutes';
+type NumberField = 'calendar_seconds' | 'today_seconds' | 'clock_seconds' | 'photo_seconds' | 'photos_per_round' | 'hold_minutes';
 const NUMBERS: { field: NumberField; min: number; max: number }[] = [
     { field: 'calendar_seconds', min: 5, max: 600 },
+    { field: 'today_seconds', min: 5, max: 600 },
     { field: 'clock_seconds', min: 5, max: 600 },
     { field: 'photo_seconds', min: 5, max: 600 },
     { field: 'photos_per_round', min: 1, max: 20 },

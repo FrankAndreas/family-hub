@@ -14,14 +14,14 @@
 
 ## Tasks
 
-- [ ] 1. Hub, settings: table `wall_today` in `backend/internal/db/added.sql`; `wall.Settings.TodaySeconds`;
+- [x] 1. Hub, settings: table `wall_today` in `backend/internal/db/added.sql`; `wall.Settings.TodaySeconds`;
   `today_seconds` in the settings and the config. Tests: default 20 also beside a stored `wall_settings` row, bounds, an older
   database gets the table and keeps its version.
-- [ ] 2. Hub, fetching: `backend/internal/wall/today.go` with
+- [x] 2. Hub, fetching: `backend/internal/wall/today.go` with
   `NewToday(choresURL, mealsURL, key string) *Today` and `(*Today).Now(ctx) (any, bool)`; `CHORES_URL`, `MEALS_URL`,
   `WALL_KEY` in config; `GET /api/wall/today`; `screens.today`. Tests: shape, one part missing, both missing, cache,
   outage, another day, key sent and not forwarded on a redirect.
-- [ ] 3. Hub, page: `frontend/src/wall/TodayScreen.tsx`; `fitChores(people, maxRows)` and the cycle in `rotation.ts`; field
+- [x] 3. Hub, page: `frontend/src/wall/TodayScreen.tsx`; `fitChores(people, maxRows)` and the cycle in `rotation.ts`; field
   in `WallSettings.tsx`; texts de/en; browser tests with the fake apps; README, README_DOCKER, compose, `.env.example`.
   PR in family-hub.
 - [ ] 4. Chores: `GET /wall` in `backend/internal/wall`, `WALL_KEY`. Docs, PR in family-chore.

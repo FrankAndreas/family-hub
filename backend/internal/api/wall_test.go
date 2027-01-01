@@ -15,6 +15,7 @@ import (
 var wallPaths = []string{
 	"/api/wall/config",
 	"/api/wall/events",
+	"/api/wall/today",
 	"/api/wall/weather",
 	"/api/wall/photos",
 	"/api/wall/photos/0123456789abcdef",
@@ -53,9 +54,9 @@ func TestDefaultsWithoutARow(t *testing.T) {
 	c.Want(200, "")
 	got := c.JSON()
 	for key, want := range map[string]any{
-		"calendar_seconds": 30.0, "clock_seconds": 15.0, "photo_seconds": 8.0, "photos_per_round": 4.0,
+		"calendar_seconds": 30.0, "today_seconds": 20.0, "clock_seconds": 15.0, "photo_seconds": 8.0, "photos_per_round": 4.0,
 		"hold_minutes": 3.0, "night_from": "22:00", "night_to": "06:30", "night_style": "dim", "theme": "aurora",
-		"language": "de", "screens": map[string]any{"calendar": false, "weather": false, "photos": false},
+		"language": "de", "screens": map[string]any{"calendar": false, "today": false, "weather": false, "photos": false},
 	} {
 		if fmt.Sprint(got[key]) != fmt.Sprint(want) {
 			t.Errorf("%s: %v, want %v", key, got[key], want)
@@ -79,10 +80,43 @@ func TestDefaultsWithoutARow(t *testing.T) {
 }
 
 func TestScreensFollowConfiguration(t *testing.T) {
-	w := apitest.New(t, map[string]string{"PLANNER_URL": "http://192.168.1.5:8090", "PHOTO_DIR": t.TempDir()})
-	got := w.Get("/api/wall/config").JSON()["screens"]
-	if want := map[string]any{"calendar": true, "weather": false, "photos": true}; fmt.Sprint(got) != fmt.Sprint(want) {
-		t.Errorf("screens %v, want %v", got, want)
+	for _, c := range []struct {
+		env  map[string]string
+		want map[string]any
+	}{
+		{map[string]string{"PLANNER_URL": "http://192.168.1.5:8090", "PHOTO_DIR": t.TempDir()},
+			map[string]any{"calendar": true, "today": false, "weather": false, "photos": true}},
+		{map[string]string{"CHORES_URL": "http://192.168.1.5:8080", "WALL_KEY": "k"},
+			map[string]any{"calendar": false, "today": true, "weather": false, "photos": false}},
+		{map[string]string{"MEALS_URL": "http://192.168.1.5:8085", "WALL_KEY": "k"},
+			map[string]any{"calendar": false, "today": true, "weather": false, "photos": false}},
+		// Without the key the apps refuse
+		{map[string]string{"MEALS_URL": "http://192.168.1.5:8085"},
+			map[string]any{"calendar": false, "today": false, "weather": false, "photos": false}},
+	} {
+		got := apitest.New(t, c.env).Get("/api/wall/config").JSON()["screens"]
+		if fmt.Sprint(got) != fmt.Sprint(c.want) {
+			t.Errorf("%v: screens %v, want %v", c.env, got, c.want)
+		}
+	}
+}
+
+// Settings saved before the screen of today's chores and menu: its seconds are the default's until a parent saves
+func TestTodaySecondsBesideOlderSettings(t *testing.T) {
+	w := apitest.New(t, nil)
+	w.Login(apitest.Admin)
+	putWall(w.Browser(), wallSettings(t, w.Browser()), map[string]any{"clock_seconds": 44}).Want(200, "")
+	if _, err := w.DB.Exec("DELETE FROM wall_today"); err != nil {
+		t.Fatal(err)
+	}
+	if got := wallSettings(t, w.Browser()); got["today_seconds"] != 20.0 || got["clock_seconds"] != 44.0 {
+		t.Errorf("%v, want 20 and the saved 44", got)
+	}
+	for _, seconds := range []float64{45, 50} {
+		putWall(w.Browser(), wallSettings(t, w.Browser()), map[string]any{"today_seconds": seconds}).Want(200, "")
+		if got := w.Get("/api/wall/config").JSON(); got["today_seconds"] != seconds {
+			t.Errorf("the wall's today_seconds is %v, want %v", got["today_seconds"], seconds)
+		}
 	}
 }
 
@@ -154,7 +188,7 @@ func TestWallBounds(t *testing.T) {
 	w.Login(apitest.Admin)
 	base := wallSettings(t, w.Browser())
 	for _, change := range []map[string]any{
-		{"calendar_seconds": 4}, {"clock_seconds": 601}, {"photo_seconds": 4}, {"photos_per_round": 21},
+		{"calendar_seconds": 4}, {"today_seconds": 4}, {"today_seconds": 601}, {"clock_seconds": 601}, {"photo_seconds": 4}, {"photos_per_round": 21},
 		{"photos_per_round": 0}, {"hold_minutes": 0}, {"hold_minutes": 61}, {"night_from": "25:00"},
 		{"night_to": "12:60"}, {"night_to": "6:30"}, {"night_to": "06:30\n"}, {"night_style": "off"}, {"theme": "neon"},
 		{"latitude": 47.4, "longitude": nil}, {"latitude": nil, "longitude": 8.5}, {"latitude": 91, "longitude": 8},
@@ -282,7 +316,7 @@ func TestEveryWallEndpointRefusesOtherNames(t *testing.T) {
 func TestWallEndpointsWithNothingBehindThem(t *testing.T) {
 	w := apitest.New(t, nil)
 	for path, code := range map[string]string{
-		"/api/wall/weather": "no_weather", "/api/wall/events": "no_events", "/api/wall/photos": "no_photos",
+		"/api/wall/weather": "no_weather", "/api/wall/events": "no_events", "/api/wall/today": "no_today", "/api/wall/photos": "no_photos",
 		"/api/wall/photos/0123456789abcdef": "photo_not_found",
 	} {
 		w.Get(path).Want(404, code)

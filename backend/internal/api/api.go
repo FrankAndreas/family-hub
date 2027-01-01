@@ -36,9 +36,10 @@ type Deps struct {
 	Pins *pins.Pins
 	// Mailer sends the mails (nil: a new one of the settings).
 	Mailer *mailer.Mailer
-	// Weather, Events and Photos are what the wall shows (nil: new ones of the settings).
+	// Weather, Events, Today and Photos are what the wall shows (nil: new ones of the settings).
 	Weather *wall.Weather
 	Events  *wall.Events
+	Today   *wall.Today
 	Photos  *wall.Photos
 	// Now is the clock of the hub's rules (nil: the real one); tests fix it.
 	Now func() time.Time
@@ -76,6 +77,9 @@ func New(deps Deps) http.Handler {
 	}
 	if deps.Events == nil {
 		deps.Events = wall.NewEvents(deps.Settings.PlannerURL)
+	}
+	if deps.Today == nil {
+		deps.Today = wall.NewToday(deps.Settings.ChoresURL, deps.Settings.MealsURL, deps.Settings.WallKey)
 	}
 	if deps.Photos == nil {
 		deps.Photos = wall.NewPhotos(deps.Settings.PhotoDir, deps.Settings.DataDir)
