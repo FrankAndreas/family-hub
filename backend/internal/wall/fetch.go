@@ -35,6 +35,11 @@ func fetch(ctx context.Context, url string) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
+	return send(client, request)
+}
+
+// send is the content of the request's answer.
+func send(client *http.Client, request *http.Request) ([]byte, error) {
 	request.Header.Set("User-Agent", "family-hub")
 	answer, err := client.Do(request)
 	if err != nil {

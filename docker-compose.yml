@@ -45,6 +45,10 @@ services:
       # The wall (README_DOCKER.md, "The wall"): the planner as the backend reaches it, the photo folder in the
       # container (where PHOTO_FOLDER is mounted, above), and the names the wall answers under (e.g. home.local.<domain>)
       - PLANNER_URL=${PLANNER_URL:-}
+      # Today's chores and the menu: the two apps as the backend reaches them, and the key they know the hub by
+      - CHORES_URL=${CHORES_URL:-}
+      - MEALS_URL=${MEALS_URL:-}
+      - WALL_KEY=${WALL_KEY:-}
       - PHOTO_DIR=/photos
       - WALL_HOSTS=${WALL_HOSTS:-}
       # A soft memory cap (Go's garbage collector works harder near it)

@@ -81,6 +81,9 @@ func TestEverySettingHasItsVariable(t *testing.T) {
 		"HUB_PUBLIC_URL":    "https://home.local.example.ch",
 		"MAIL_OUTBOX":       "/tmp/outbox",
 		"PLANNER_URL":       "http://planner:8000//",
+		"CHORES_URL":        "http://chores:8080/",
+		"MEALS_URL":         "http://meals:8085/",
+		"WALL_KEY":          " wall key ",
 		"PHOTO_DIR":         "/photos",
 		"WALL_HOSTS":        " Home.Local.example.ch,, wall.local.example.ch ",
 		"ALLOWED_HOSTS":     " NAS.example.lan ,, 192.168.1.5",
@@ -90,6 +93,7 @@ func TestEverySettingHasItsVariable(t *testing.T) {
 		CookieDomain: "local.example.ch", CookieSecure: true, CFTeamDomain: "family.cloudflareaccess.example",
 		ResendAPIKey: "key", MailFrom: "hub@example.org", HubPublicURL: "https://home.local.example.ch",
 		MailOutbox: "/tmp/outbox", PlannerURL: "http://planner:8000", PhotoDir: "/photos",
+		ChoresURL: "http://chores:8080", MealsURL: "http://meals:8085", WallKey: "wall key",
 		WallHosts:    []string{"home.local.example.ch", "wall.local.example.ch"},
 		AllowedHosts: []string{"nas.example.lan", "192.168.1.5"},
 	}
@@ -167,6 +171,7 @@ func TestTheSummarySaysWhatIsOn(t *testing.T) {
 	const (
 		noAudience = "CF_TEAM_DOMAIN is set but CF_AUDIENCE isn't: nobody can log in from outside"
 		openWall   = "The wall shows events or photos without a login: set WALL_HOSTS to the hub's name at home"
+		noKey      = "CHORES_URL and MEALS_URL need WALL_KEY, the same as in those apps: no chores or menu on the wall"
 		anyName    = "The login answers under any name: set COOKIE_DOMAIN or ALLOWED_HOSTS to the hub's names at home"
 	)
 	mails := map[string]string{
@@ -187,6 +192,8 @@ func TestTheSummarySaysWhatIsOn(t *testing.T) {
 		{"an open wall", map[string]string{"PHOTO_DIR": "/photos"}, "Login from outside: off. Mails: off.", []string{openWall, anyName}},
 		{"no photo folder mounted", map[string]string{"PHOTO_DIR": "/dev/null"}, "Login from outside: off. Mails: off.", []string{anyName}},
 		{"an open calendar", map[string]string{"PLANNER_URL": "http://planner"}, "Login from outside: off. Mails: off.", []string{openWall, anyName}},
+		{"an open menu", map[string]string{"MEALS_URL": "http://meals", "WALL_KEY": "k"}, "Login from outside: off. Mails: off.", []string{openWall, anyName}},
+		{"chores without a key", map[string]string{"CHORES_URL": "http://chores"}, "Login from outside: off. Mails: off.", []string{noKey, anyName}},
 		{"a closed wall", map[string]string{"PHOTO_DIR": "/photos", "WALL_HOSTS": "home"}, "Login from outside: off. Mails: off.", nil},
 	} {
 		logged := summary(t, c.env)

@@ -6,7 +6,7 @@ set -euo pipefail
 export INITIAL_ADMIN_PIN="${INITIAL_ADMIN_PIN:-1111}"
 # Plain http on this machine: a Secure cookie would never come back
 export COOKIE_INSECURE="${COOKIE_INSECURE:-1}"
-args="--network host --init -e INITIAL_ADMIN_PIN -e COOKIE_INSECURE -e DEFAULT_LANGUAGE -e PLANNER_URL"
+args="--network host --init -e INITIAL_ADMIN_PIN -e COOKIE_INSECURE -e DEFAULT_LANGUAGE -e PLANNER_URL -e CHORES_URL -e MEALS_URL -e WALL_KEY"
 if [ -n "${PHOTO_DIR:-}" ]; then
     [ -d "$PHOTO_DIR" ] || { echo "PHOTO_DIR: no folder $PHOTO_DIR" >&2; exit 1; }
     PHOTO_DIR="$(cd "$PHOTO_DIR" && pwd)"

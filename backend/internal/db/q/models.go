@@ -98,3 +98,8 @@ type WallSetting struct {
 	NightStyle      string
 	Theme           sql.NullString
 }
+
+type WallToday struct {
+	ID      int64
+	Seconds int64
+}

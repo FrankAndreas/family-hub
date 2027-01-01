@@ -96,6 +96,7 @@ type World struct {
 	Mailer   *mailer.Mailer
 	Weather  *wall.Weather
 	Events   *wall.Events
+	Today    *wall.Today
 	Photos   *wall.Photos
 	Handler  http.Handler
 
@@ -159,10 +160,11 @@ func New(t *testing.T, env map[string]string) *World {
 		return nil, errors.New("the tests don't ask Open-Meteo")
 	}
 	w.Events = wall.NewEvents(settings.PlannerURL)
+	w.Today = wall.NewToday(settings.ChoresURL, settings.MealsURL, settings.WallKey)
 	w.Photos = wall.NewPhotos(settings.PhotoDir, settings.DataDir)
 	w.Handler = api.New(api.Deps{
 		DB: w.DB, Settings: settings, Key: w.Key, Auth: w.Auth, Pins: w.Pins, Mailer: w.Mailer, Now: w.Now,
-		Weather: w.Weather, Events: w.Events, Photos: w.Photos,
+		Weather: w.Weather, Events: w.Events, Today: w.Today, Photos: w.Photos,
 	})
 	w.browser = w.Device()
 	return w

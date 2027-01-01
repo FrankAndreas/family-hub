@@ -19,6 +19,7 @@ import (
 // times or neither: no night mode.
 type WallTimings struct {
 	CalendarSeconds int64   `json:"calendar_seconds" minimum:"5" maximum:"600"`
+	TodaySeconds    int64   `json:"today_seconds" minimum:"5" maximum:"600"`
 	ClockSeconds    int64   `json:"clock_seconds" minimum:"5" maximum:"600"`
 	PhotoSeconds    int64   `json:"photo_seconds" minimum:"5" maximum:"600"`
 	PhotosPerRound  int64   `json:"photos_per_round" minimum:"1" maximum:"20"`
@@ -56,6 +57,7 @@ func (w *WallSettings) Resolve(_ huma.Context, prefix *huma.PathBuffer) (errs []
 // WallScreens tell which screens the wall can show.
 type WallScreens struct {
 	Calendar bool `json:"calendar"`
+	Today    bool `json:"today"`
 	Weather  bool `json:"weather"`
 	Photos   bool `json:"photos"`
 }
@@ -74,7 +76,7 @@ type saveWallSettingsInput struct{ Body WallSettings }
 
 type wallConfigOutput struct{ Body WallConfig }
 
-// wallAnswer is the weather or the events, with the values as the other server sent them.
+// wallAnswer is the weather, the events or today's chores and menu, with the values as the other server sent them.
 type wallAnswer struct{ Body any }
 
 // WallPhotos are the photos of the frame, in random order, by ids that tell nothing of their names.
@@ -98,7 +100,7 @@ type wallPhotoOutput struct {
 func wallSettings(s wall.Settings) WallSettings {
 	return WallSettings{
 		WallTimings: WallTimings{
-			CalendarSeconds: s.CalendarSeconds, ClockSeconds: s.ClockSeconds, PhotoSeconds: s.PhotoSeconds,
+			CalendarSeconds: s.CalendarSeconds, TodaySeconds: s.TodaySeconds, ClockSeconds: s.ClockSeconds, PhotoSeconds: s.PhotoSeconds,
 			PhotosPerRound: s.PhotosPerRound, HoldMinutes: s.HoldMinutes,
 			NightFrom: s.NightFrom, NightTo: s.NightTo, NightStyle: s.NightStyle,
 		},
@@ -152,7 +154,7 @@ func (s *server) registerWall() {
 		b := in.Body
 		err := wall.Save(ctx, s.DB, viewer(ctx), wall.Settings{
 			Latitude: b.Latitude, Longitude: b.Longitude,
-			CalendarSeconds: b.CalendarSeconds, ClockSeconds: b.ClockSeconds, PhotoSeconds: b.PhotoSeconds,
+			CalendarSeconds: b.CalendarSeconds, TodaySeconds: b.TodaySeconds, ClockSeconds: b.ClockSeconds, PhotoSeconds: b.PhotoSeconds,
 			PhotosPerRound: b.PhotosPerRound, HoldMinutes: b.HoldMinutes,
 			NightFrom: b.NightFrom, NightTo: b.NightTo, NightStyle: b.NightStyle, Theme: b.Theme,
 		})
@@ -177,7 +179,7 @@ func (s *server) registerWall() {
 		return &wallConfigOutput{WallConfig{
 			WallTimings: shown.WallTimings, Theme: shown.Theme, Language: s.Settings.DefaultLanguage,
 			Screens: WallScreens{
-				Calendar: s.Settings.PlannerURL != "", Weather: found.Latitude != nil, Photos: s.Settings.PhotoDir != "",
+				Calendar: s.Settings.PlannerURL != "", Today: s.Settings.TodayOnWall(), Weather: found.Latitude != nil, Photos: s.Settings.PhotoDir != "",
 			},
 		}}, nil
 	})
@@ -206,6 +208,17 @@ func (s *server) registerWall() {
 			return nil, apierr.New(http.StatusNotFound, "no_events", nil)
 		}
 		return &wallAnswer{answer}, nil
+	})
+
+	register(s, atWall, huma.Operation{
+		OperationID: "wall-today", Method: http.MethodGet, Path: "/api/wall/today",
+	}, func(ctx context.Context, _ *struct{}) (*wallAnswer, error) {
+		if s.Settings.TodayOnWall() {
+			if answer, ok := s.Today.Now(ctx); ok {
+				return &wallAnswer{answer}, nil
+			}
+		}
+		return nil, apierr.New(http.StatusNotFound, "no_today", nil)
 	})
 
 	register(s, atWall, huma.Operation{

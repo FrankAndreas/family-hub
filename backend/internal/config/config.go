@@ -7,9 +7,9 @@ import (
 	"log/slog"
 	"net"
 	"net/http"
-	"os"
 	"net/netip"
 	"net/url"
+	"os"
 	"regexp"
 	"slices"
 	"strings"
@@ -48,6 +48,9 @@ type Settings struct {
 	MailOutbox string
 	// PlannerURL is the planner as the backend reaches it, for the wall; empty: no calendar screen.
 	PlannerURL string
+	// ChoresURL and MealsURL are the chore app and the meal planner as the backend reaches them, for the wall; empty: none.
+	// WallKey is the key they know the hub by, the same as in theirs.
+	ChoresURL, MealsURL, WallKey string
 	// PhotoDir is the wall's photo folder inside the container; empty: no photos (see photoDir).
 	PhotoDir string
 	// WallHosts are the names /api/wall/* answers under; empty: any.
@@ -87,6 +90,9 @@ func FromEnv(getenv func(string) string) (Settings, error) {
 		HubPublicURL:    env("HUB_PUBLIC_URL"),
 		MailOutbox:      env("MAIL_OUTBOX"),
 		PlannerURL:      strings.TrimRight(env("PLANNER_URL"), "/"),
+		ChoresURL:       strings.TrimRight(env("CHORES_URL"), "/"),
+		MealsURL:        strings.TrimRight(env("MEALS_URL"), "/"),
+		WallKey:         env("WALL_KEY"),
 		PhotoDir:        photoDir(env("PHOTO_DIR")),
 		WallHosts:       list(strings.ToLower(env("WALL_HOSTS"))),
 		AllowedHosts:    list(strings.ToLower(env("ALLOWED_HOSTS"))),
@@ -147,13 +153,21 @@ func (s Settings) LogSummary() {
 	if (s.ResendAPIKey != "" || s.MailFrom != "" || s.HubPublicURL != "") && !s.MailConfigured() {
 		slog.Warn("Mails need RESEND_API_KEY, MAIL_FROM and HUB_PUBLIC_URL; one is missing, so mails are off")
 	}
-	if (s.PlannerURL != "" || s.PhotoDir != "") && len(s.WallHosts) == 0 {
+	if (s.ChoresURL != "" || s.MealsURL != "") && s.WallKey == "" {
+		slog.Warn("CHORES_URL and MEALS_URL need WALL_KEY, the same as in those apps: no chores or menu on the wall")
+	}
+	if (s.PlannerURL != "" || s.PhotoDir != "" || s.TodayOnWall()) && len(s.WallHosts) == 0 {
 		slog.Warn("The wall shows events or photos without a login: set WALL_HOSTS to the hub's name at home")
 	}
 	if !s.KnowsItsNames() {
 		slog.Warn("The login answers under any name: set COOKIE_DOMAIN or ALLOWED_HOSTS to the hub's names at home")
 	}
 	slog.Info(fmt.Sprintf("Login from outside: %s. Mails: %s.", onOff(outside), onOff(s.MailConfigured())))
+}
+
+// TodayOnWall tells whether the wall has today's chores or the menu.
+func (s Settings) TodayOnWall() bool {
+	return s.WallKey != "" && (s.ChoresURL != "" || s.MealsURL != "")
 }
 
 // KnowsItsNames tells whether any of the hub's names at home is set; without one, no name is refused.

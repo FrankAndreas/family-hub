@@ -145,25 +145,29 @@ outside address in the hub.
 
 ### The wall
 
-`https://home.local.<domain>/wall` is the screen on the wall: today's and tomorrow's events from the planner, clock
-and weather, and photos, in turn; dimmed or black at night. It needs no login and answers at home only. Parents set
+`https://home.local.<domain>/wall` is the screen on the wall: today's and tomorrow's events from the planner,
+today's chores and the menu, clock and weather, and photos, in turn; dimmed or black at night. It needs no login and answers at home only. Parents set
 the place for the weather, how long each screen shows, the night and the wall's theme in Einstellungen → Wand.
 
 1. **Calendar**: `PLANNER_URL=http://<NAS_IP>:8090` in `.env` (the planner's port). The planner answers only the names
    in its `ALLOWED_HOSTS`, so add the NAS IP there too, in the planner's `.env`:
    `ALLOWED_HOSTS=kalender.local.<domain>,<NAS_IP>`. Without it the calendar screen stays away and the hub's log says
    so.
-2. **Photos**: in `.env`, set `PHOTO_FOLDER` to the folder on the NAS (e.g. a Synology Photos shared album's folder
+2. **Chores and menu** (either or both): in `.env`, `CHORES_URL=http://<NAS_IP>:8080` (the chore app's port),
+   `MEALS_URL=http://<NAS_IP>:8085` (the meal planner's) and `WALL_KEY`, a key made with `openssl rand -hex 32`. Put the
+   same `WALL_KEY` into the `.env` of both apps and restart them: they give the chores' names and the meals only to who
+   has it, and only at home. An app that is down, or has another key, is left out, and the hub's log says so.
+3. **Photos**: in `.env`, set `PHOTO_FOLDER` to the folder on the NAS (e.g. a Synology Photos shared album's folder
    `/volume1/photo/Familie/Rahmen`; the hub can only read it). Empty: no photos. Subfolders count; Synology's
    `@eaDir`, `#recycle` and `#snapshot` don't. The hub keeps scaled copies in
    `data/photo-cache/` (at most ~500 MB). The backend's user (PUID) needs read access to the folder.
    A photo of more than 64 megapixels isn't shown (the log names it once): some formats are decoded whole, and that
    would take more memory than the NAS can spare. Phones' usual modes (up to 48) and most cameras (up to 61) stay
    below; photos from Samsung's 108 and 200 megapixel modes and from medium-format cameras (100 and more) are skipped.
-3. **Only under the hub's name**: `WALL_HOSTS=home.local.<domain>`. The wall shows photos and events without a login,
+4. **Only under the hub's name**: `WALL_HOSTS=home.local.<domain>`. The wall shows photos and events without a login,
    so a web page opened at home mustn't reach them under a name of its own (DNS rebinding). The backend warns at the
    start while it's empty.
-4. Restart: `sudo docker compose up -d`.
+5. Restart: `sudo docker compose up -d`.
 
 **The iPad** (landscape): open `https://home.local.<domain>/wall` in Safari, Share → *Add to Home Screen*, and start it
 from there. Settings → Display & Brightness → Auto-Lock: *Never*; Accessibility → Guided Access on, then triple-click

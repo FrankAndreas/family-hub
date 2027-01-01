@@ -36,6 +36,7 @@ var noLoginAtHome = map[string]any{
 	"POST /api/email-confirm":      map[string]string{"token": "x"},
 	"GET /api/wall/config":         nil,
 	"GET /api/wall/events":         nil,
+	"GET /api/wall/today":          nil,
 	"GET /api/wall/weather":        nil,
 	"GET /api/wall/photos":         nil,
 	"GET /api/wall/photos/{photo}": nil,

@@ -4,7 +4,7 @@ Playwright starts its own backend (port 8110, fresh SQLite database and signing 
 `1111`, `DEFAULT_LANGUAGE=en`, `COOKIE_INSECURE=1`) and frontend (port 3110, Vite forwarding `/api` to that backend),
 so dev servers and their data are never touched. The backend is its runtime image, run as your user and reachable from
 this machine only (127.0.0.1); the image is built from `backend/Dockerfile` (minutes the first time) unless
-`E2E_IMAGE` names one. The wall's calendar comes from `fake-planner.mjs` and its photos from `photos/` (two generated
+`E2E_IMAGE` names one. The wall's calendar, chores and menu come from `fake-planner.mjs` and its photos from `photos/` (two generated
 pictures of one colour).
 
 Four tests run at a time against that one backend. So each test makes its own people and apps (`uniqueName`) and
